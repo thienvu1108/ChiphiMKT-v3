@@ -10,6 +10,7 @@ function cells(markup: string, tag: 'td' | 'th') {
   return [...markup.matchAll(new RegExp(`<${tag}\\b([^>]*)>(.*?)</${tag}>`, 'gs'))].map(([, attrs, html]) => ({
     colSpan: Number(attrs.match(/\bcolspan="(\d+)"/i)?.[1] ?? 1),
     rowSpan: Number(attrs.match(/\browspan="(\d+)"/i)?.[1] ?? 1),
+    classes: attrs.match(/\bclass="([^"]*)"/)?.[1].split(/\s+/) ?? [],
     html,
   }));
 }
@@ -48,6 +49,11 @@ it('aligns the November header, view row and totals across all 31 columns', () =
   expect(width(top.filter((cell) => cell.rowSpan === 2)) + width(bottom)).toBe(31);
   expect(width(body)).toBe(31);
   expect(width(totals)).toBe(31);
+  expect(totals[0].colSpan).toBe(7);
+  const stickyCells = totals.filter((cell) => cell.classes.some((name) => /(?:^|:)sticky$/.test(name)));
+  expect(stickyCells).toEqual(totals.slice(-1));
+  expect(stickyCells[0].classes).toContain('md:right-0');
+  expect(totals[0].html).toMatch(/^<div class="sticky left-2 inline-block text-left"><div data-testid="vn-acc-footer-total">/);
 
   const group = top.findIndex((cell) => cell.html === 'TIỀN TRÊN HÓA ĐƠN');
   expect(group).toBeGreaterThanOrEqual(0);
