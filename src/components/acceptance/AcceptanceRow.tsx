@@ -1,3 +1,4 @@
+import { hasInvoiceChannels } from '../../../lib/vnext/ntInvoice';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { TableRow, TableCell } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
@@ -12,7 +13,7 @@ import {
   History,
   Loader2
 } from 'lucide-react';
-import { getRowComputed, handleCostInputChange, resolveBlockForTeam, formatAcceptanceMonth, resolveAcceptanceProject, parseCurrencyFormula, coImplementerOf } from './acceptanceUtils';
+import { HOA_DON_CHANNEL_FIELDS, getRowComputed, handleCostInputChange, resolveBlockForTeam, formatAcceptanceMonth, resolveAcceptanceProject, parseCurrencyFormula, coImplementerOf } from './acceptanceUtils';
 import { resolveEditRaw, resolveLines, debtOf, sumLines, linesToFormula } from '../../lib/amountLines';
 import { AmountLinesEditor, AmountCellButton } from './AmountLinesEditor';
 import { implementerOptions } from '../../../lib/vnext/onboarding';
@@ -162,12 +163,16 @@ export const AcceptanceRow: React.FC<RowProps> = React.memo(({
         notes: item.notes || ''
       };
       // Khôi phục công thức/chi tiết từ costBreakdowns (sửa lỗi chỉ hiện tổng sau khi lưu).
-      const COST = ['digitalFb','digitalZalo','digitalTiktok','digitalKhac','visaFb','visaZalo','visaTiktok','visaDangTin','dangTinCtyChuaVat','caNhanFb','caNhanDangTin','caNhanZalo','caNhanGoogle','caNhanTiktok','caNhanNativeAds','caNhanUCall','caNhanKhac','caNhanNapTienQuaCty','caNhanNopTien','hoaDonTien','hoaDonFb','hoaDonZalo','hoaDonTiktok','hoaDonGoogle','hoaDonDangTin','hoaDonUCall','hoaDonNativeAds','hoaDonKhac'];
+      const COST = ['digitalFb','digitalZalo','digitalTiktok','digitalKhac','visaFb','visaZalo','visaTiktok','visaDangTin','dangTinCtyChuaVat','caNhanFb','caNhanDangTin','caNhanZalo','caNhanGoogle','caNhanTiktok','caNhanNativeAds','caNhanUCall','caNhanKhac','caNhanNapTienQuaCty','caNhanNopTien','hoaDonTien', ...HOA_DON_CHANNEL_FIELDS];
       const restored: any = { ...base };
       for (const f of COST) restored[f] = resolveEditRaw(f, { ...item, ...base }, parseCurrencyFormula);
+      if (newLayout && hasInvoiceChannels(item)) {
+        restored.hoaDonTien = '';
+        restored.hoaDonLines = [];
+      }
       setLocalEditState(restored);
     }
-  }, [isEditing, propEditingState, item]);
+  }, [isEditing, propEditingState, item, newLayout]);
 
   // Fast O(1) Raw database ID check
   const isRawId = useCallback((val: string | undefined | null) => {
@@ -805,7 +810,7 @@ export const AcceptanceRow: React.FC<RowProps> = React.memo(({
       </>)}
       {!newLayout && (<>
       <TableCell className="text-right font-mono text-xs text-orange-950 bg-orange-50/30">
-        {renderBreakdownTooltip(comp.hoaDonTien, item.costBreakdowns?.hoaDonTien || (Array.isArray(item.hoaDonLines) && item.hoaDonLines.length ? { items: item.hoaDonLines.map((x: any) => ({ amount: Number(x.amount) || 0, label: x.note || 'Khoản chi' })), total: comp.hoaDonTien } : null), 'Tiền trên Hóa đơn')}
+        {renderBreakdownTooltip(comp.hoaDonTien, hasInvoiceChannels(item) ? null : item.costBreakdowns?.hoaDonTien || (Array.isArray(item.hoaDonLines) && item.hoaDonLines.length ? { items: item.hoaDonLines.map((x: any) => ({ amount: Number(x.amount) || 0, label: x.note || 'Khoản chi' })), total: comp.hoaDonTien } : null), 'Tiền trên Hóa đơn')}
       </TableCell>
       <TableCell className="text-right font-mono text-xs font-bold text-fuchsia-950 bg-fuchsia-50/40">
         {formatCurrency(comp.hoaDonNo).replace(' đ', '')}

@@ -75,6 +75,8 @@ import {
   getRowComputed, 
   getSortValue, 
   buildCostBreakdownsOfRecord,
+  buildInvoicePayload,
+  HOA_DON_CHANNEL_FIELDS,
   resolveBlockForTeam,
   formatAcceptanceMonth,
   storeAcceptanceMonth,
@@ -91,6 +93,18 @@ import { getPeriodOf } from '../../lib/vnext/period';
 import { acceptanceChoicesFor, acceptanceKhoiAssignees, khoiManagerBlockId, ntScopeMonth, ntUsesBudgetProjects, projectAllowedForAcceptance, ntNoNsRegistration, ntPeriodKey } from '../../lib/vnext/ntBudgetProjects';
 
 import { showNtImageUpload, showNtInvoiceUpload } from '../lib/ntUploadGate';
+
+const INVOICE_CHANNEL_LABELS = {
+  hoaDonFb: 'Facebook',
+  hoaDonZalo: 'Zalo',
+  hoaDonTiktok: 'TikTok',
+  hoaDonGoogle: 'Google Ads',
+  hoaDonDangTin: 'Đăng tin',
+  hoaDonUCall: 'UCall',
+  hoaDonNativeAds: 'Native Ads',
+  hoaDonKhac: 'Khác',
+} satisfies Record<(typeof HOA_DON_CHANNEL_FIELDS)[number], string>;
+
 export const AcceptanceManager = React.memo(({ 
   isAdmin, isSuperAdmin, isMod, isAccountant, user, userProfile,
   isGDKhoi, isTroLyKhoi, isAssistant, myBlock, currentActiveBlock,
@@ -798,6 +812,7 @@ export const AcceptanceManager = React.memo(({
     }
 
     const comp = getRowComputed(draftRow);
+    const costBreakdowns = buildCostBreakdownsOfRecord(draftRow);
     // Người cùng triển khai — đồng bộ từ Đăng ký MKT theo Người phụ trách + Dự án + kỳ.
     const coImpl = coImplementerOf(draftRow, nsLines, allUsers);
     const tm = (teamLookup.findTeam
@@ -880,11 +895,7 @@ export const AcceptanceManager = React.memo(({
         grandTotal: comp.grandTotal,
         totalCost: comp.grandTotal,
         afterAcceptanceCost: comp.grandTotal,
-        hoaDonTien: comp.hoaDonTien,
-        hoaDonNo: comp.hoaDonNo,
-        hoaDonFb: comp.hoaDonFb, hoaDonZalo: comp.hoaDonZalo, hoaDonTiktok: comp.hoaDonTiktok, hoaDonGoogle: comp.hoaDonGoogle, hoaDonDangTin: comp.hoaDonDangTin, hoaDonUCall: comp.hoaDonUCall, hoaDonNativeAds: comp.hoaDonNativeAds, hoaDonKhac: comp.hoaDonKhac,
-        hoaDonTong: comp.hoaDonTong,
-        chenhLechHD: comp.chenhLechHD,
+        ...buildInvoicePayload(draftRow, comp, costBreakdowns),
 
         // Group 6
         caNhanNopTien: comp.cnNopTien,
@@ -906,12 +917,7 @@ export const AcceptanceManager = React.memo(({
         googleCost: comp.cnGoogle,
         tiktokCost: comp.cnTiktok,
 
-        costBreakdowns: buildCostBreakdownsOfRecord(draftRow),
-        hoaDonLines: (() => {
-          const items = buildCostBreakdownsOfRecord(draftRow).hoaDonTien?.items || [];
-          if (items.length) return items.map((it: any) => ({ amount: it.amount, note: it.label === 'Khoản chi' ? '' : it.label }));
-          return comp.hoaDonTien ? [{ amount: comp.hoaDonTien, note: '' }] : [];
-        })(),
+        costBreakdowns,
         createdAt: serverTimestamp(),
         createdBy: user?.email || '',
         updatedAt: serverTimestamp(),
@@ -1026,6 +1032,7 @@ export const AcceptanceManager = React.memo(({
     const scopeErr = keepsScope ? '' : unregisteredProjectReason(updatedState);
     if (scopeErr) { toast.error(scopeErr); return; }
     const comp = getRowComputed(updatedState);
+    const costBreakdowns = buildCostBreakdownsOfRecord(updatedState);
     const tm = (teamLookup.findTeam 
       ? (teamLookup.findTeam(updatedState.teamId) || teamLookup.findTeam(updatedState.teamCode) || teamLookup.findTeam(updatedState.teamName))
       : null) || (teams || []).find((t: any) => 
@@ -1122,11 +1129,7 @@ export const AcceptanceManager = React.memo(({
         grandTotal: comp.grandTotal,
         totalCost: comp.grandTotal,
         afterAcceptanceCost: comp.grandTotal,
-        hoaDonTien: comp.hoaDonTien,
-        hoaDonNo: comp.hoaDonNo,
-        hoaDonFb: comp.hoaDonFb, hoaDonZalo: comp.hoaDonZalo, hoaDonTiktok: comp.hoaDonTiktok, hoaDonGoogle: comp.hoaDonGoogle, hoaDonDangTin: comp.hoaDonDangTin, hoaDonUCall: comp.hoaDonUCall, hoaDonNativeAds: comp.hoaDonNativeAds, hoaDonKhac: comp.hoaDonKhac,
-        hoaDonTong: comp.hoaDonTong,
-        chenhLechHD: comp.chenhLechHD,
+        ...buildInvoicePayload(updatedState, comp, costBreakdowns),
 
         // Group 6
         caNhanNopTien: comp.cnNopTien,
@@ -1148,12 +1151,7 @@ export const AcceptanceManager = React.memo(({
         googleCost: comp.cnGoogle,
         tiktokCost: comp.cnTiktok,
 
-        costBreakdowns: buildCostBreakdownsOfRecord(updatedState),
-        hoaDonLines: (() => {
-          const items = buildCostBreakdownsOfRecord(updatedState).hoaDonTien?.items || [];
-          if (items.length) return items.map((it: any) => ({ amount: it.amount, note: it.label === 'Khoản chi' ? '' : it.label }));
-          return comp.hoaDonTien ? [{ amount: comp.hoaDonTien, note: '' }] : [];
-        })(),
+        costBreakdowns,
         updatedAt: serverTimestamp(),
         updatedBy: user?.email || '',
         editHistory: [...oldHistory, newHistoryEntry]
@@ -1511,6 +1509,9 @@ export const AcceptanceManager = React.memo(({
         'CÁ NHÂN - NATIVE ADS': comp.cnNativeAds,
         'CÁ NHÂN - UCALL': comp.cnUCall,
         'TIỀN TRÊN HÓA ĐƠN': comp.hoaDonTien,
+        ...Object.fromEntries(HOA_DON_CHANNEL_FIELDS.map(
+          (field) => [`HĐ - ${INVOICE_CHANNEL_LABELS[field].toLocaleUpperCase('vi-VN')}`, comp[field]],
+        )),
         'TIỀN HÓA ĐƠN NỢ': comp.hoaDonNo,
         'CÁ NHÂN - TỔNG': comp.cnTotal,
         'CÁ NHÂN NẠP TIỀN QUA CÔNG TY': comp.cnNapTienCty,
@@ -1769,6 +1770,8 @@ export const AcceptanceManager = React.memo(({
       document.body.style.userSelect = '';
     };
   }, []);
+
+  const mobileSheetComputed = mobileSheetItem ? getRowComputed(mobileSheetItem) : null;
 
   return (
     <div className="space-y-4">
@@ -2465,7 +2468,7 @@ export const AcceptanceManager = React.memo(({
       {/* 💬 Dialogs (Calculator, Delete, History, Import) */}
 
       {/* Mobile bottom sheet editor */}
-      {mobileSheetItem && (
+      {mobileSheetItem && mobileSheetComputed && (
         <div className="mh-nt-editor md:hidden fixed inset-0 z-50 flex">
           <div className="absolute inset-0 bg-[var(--mh-text)]/45" onClick={() => { setMobileSheetItem(null); setEditingRowId(null); setEditingRowState(null); }} />
           <div className="mh-landscape-sheet relative mt-auto w-full max-h-[88vh] bg-[var(--mh-surface)] rounded-t-2xl shadow-2xl overflow-hidden flex flex-col animate-in slide-in-from-bottom duration-200">
@@ -2481,21 +2484,22 @@ export const AcceptanceManager = React.memo(({
             <div className="overflow-y-auto p-4 space-y-3 pb-8">
               <div className="grid grid-cols-2 gap-3">
                 {[
-                  ['Digital (sau VAT)', mobileSheetItem.digitalTotalSauVat ?? mobileSheetItem.digitalCost],
-                  ['Visa Cty (sau VAT)', mobileSheetItem.visaTotalSauVat ?? mobileSheetItem.visaCost],
-                  ['Đăng tin Cty', mobileSheetItem.dangTinCtySauVat ?? mobileSheetItem.postingCost],
-                  ['Cá nhân ngoài', mobileSheetItem.caNhanTotal ?? mobileSheetItem.caNhanCost],
-                  ['Tổng nghiệm thu', mobileSheetItem.totalCost ?? mobileSheetItem.grandTotal],
-                  ['Tiền trên Hóa đơn', mobileSheetItem.hoaDonTien],
-                  ['Tiền Hóa đơn Nợ', mobileSheetItem.hoaDonNo],
-                  ['Số Lead', mobileSheetItem.caNhanNopTien],
-                ].map(([label, val]) => (
-                  <div key={String(label)} className="rounded-[10px] border border-[var(--mh-border)] p-3 bg-[#F8FAFC]">
+                  ['Digital (sau VAT)', mobileSheetComputed.dTotalSauVat],
+                  ['Visa Cty (sau VAT)', mobileSheetComputed.vTotalSauVat],
+                  ['Đăng tin Cty', mobileSheetComputed.dtCtySauVat],
+                  ['Cá nhân ngoài', mobileSheetComputed.cnTotal],
+                  ['Tổng nghiệm thu', mobileSheetComputed.grandTotal],
+                  ['Tiền trên Hóa đơn', mobileSheetComputed.hoaDonTien],
+                  ...HOA_DON_CHANNEL_FIELDS.filter((field) => mobileSheetComputed[field] !== 0).map(
+                    (field) => [`HĐ ${INVOICE_CHANNEL_LABELS[field]}`, mobileSheetComputed[field], `vn-acc-sheet-hd-${field}`] as const,
+                  ),
+                  ['Tiền Hóa đơn Nợ', mobileSheetComputed.hoaDonNo],
+                  ['Số Lead', mobileSheetComputed.cnNopTien],
+                ].map(([label, val, testId]) => (
+                  <div key={label} data-testid={testId} className="rounded-[10px] border border-[var(--mh-border)] p-3 bg-[#F8FAFC]">
                     <div className="text-[11px] text-[var(--mh-text-2)] mb-1">{label}</div>
                     <div className="font-bold tabular-nums text-[var(--mh-text)] text-[14px]">
-                      {typeof val === 'number' || (val !== undefined && val !== null && val !== '' && !Number.isNaN(Number(val)))
-                        ? (String(label).includes('Lead') ? String(val) : formatCurrency(Number(val || 0)))
-                        : '—'}
+                      {label === 'Số Lead' ? val : formatCurrency(Number(val))}
                     </div>
                   </div>
                 ))}

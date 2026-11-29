@@ -1,3 +1,4 @@
+import { hasInvoiceChannels } from '../../lib/vnext/ntInvoice.js';
 import { createHash } from 'node:crypto';
 import { DocumentReference, FieldValue, GeoPoint, Timestamp, type DocumentData, type DocumentSnapshot, type Firestore, type Transaction } from 'firebase-admin/firestore';
 import { appendHistory, isNsLinePaid, NS_COLLECTION, nsLineId, type NsLine } from '../../lib/vnext/budget.js';
@@ -104,6 +105,7 @@ export async function moveNsProject(c: Context, line: NsLine, edit: NsAmountEdit
   const nts = candidates.map((snap, i) => {
     const row = plain(snap);
     const hasInvoice = !!evidence[i].invoice.length || Number(row.hoaDonTien) > 0
+      || hasInvoiceChannels(row) || Number(row.hoaDonTong) > 0
       || (Array.isArray(row.hoaDonLines) && row.hoaDonLines.length > 0);
     return planMoveNt(snap.id, row, keys[i], byKey.get(keys[i].targetKey)?.data(), hasInvoice, !!evidence[i].images.length);
   });

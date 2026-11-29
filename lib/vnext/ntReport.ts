@@ -1,3 +1,4 @@
+import { invoiceDebt, invoiceTotal } from './ntInvoice.js';
 import { ntCountsInTotals } from './ntSupplement.js';
 import { displayProjectName } from './projectRef.js';
 /**
@@ -39,16 +40,8 @@ export function isAccepted(r: any) {
 export function channelValue(r: any, key: string): number {
   if (key === 'caNhanNapTienQuaCty') return num(r.caNhanNapTienQuaCty ?? r.caNhanNapTienCty);
   if (key === 'dangTinCtyChuaVat') return num(r.dangTinCtyChuaVat ?? r.dangTinCongTyChuaVat);
-  if (key === 'hoaDonTien') {
-    if (Array.isArray(r.hoaDonLines) && r.hoaDonLines.length) return r.hoaDonLines.reduce((s: number, x: any) => s + (Number(x?.amount) || 0), 0);
-    return num(r.hoaDonTien);
-  }
-  if (key === 'hoaDonNo') {
-    const inv = channelValue(r, 'hoaDonTien');
-    // báo cáo: trước VAT — dùng totalCost/grandTotal nếu có, không thì sum kênh
-    const tong = num(r.grandTotal ?? r.totalCost);
-    return inv - tong;
-  }
+  if (key === 'hoaDonTien') return invoiceTotal(r);
+  if (key === 'hoaDonNo') return invoiceDebt(r, num(r.grandTotal ?? r.totalCost));
   return num(r[key]);
 }
 
