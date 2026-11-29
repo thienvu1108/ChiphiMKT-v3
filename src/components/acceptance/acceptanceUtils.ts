@@ -1,6 +1,10 @@
-import { ComputedRowValues, ParsedFormulaResult } from './acceptanceTypes';
+import { ComputedRowValues } from './acceptanceTypes';
 import { normalizeMonth } from '../../../lib/vnext/ntReport';
 import { personAccountIds, ntUsesBudgetProjects } from '../../../lib/vnext/ntBudgetProjects';
+import { parseCurrencyFormula } from '../../../lib/vnext/currencyFormula';
+import { HOA_DON_CHANNEL_FIELDS, hasInvoiceChannels, invoiceChannels, invoiceTotal } from '../../../lib/vnext/ntInvoice';
+
+export { parseCurrencyFormula, HOA_DON_CHANNEL_FIELDS };
 
 /**
  * Người cùng triển khai — đồng bộ với Đăng ký MKT.
@@ -21,93 +25,6 @@ export const coImplementerOf = (row: any, nsLines: any[] = [], users: Parameters
       ? !row.blockId || l.blockId === row.blockId
       : (!l.kind || l.kind === 'user') && (!row.teamId || l.teamId === row.teamId)));
   return matches.length === 1 ? String(matches[0].coImplementer || '') : stored;
-};
-
-// Fast cache for formula parsing strings
-const formulaCache = new Map<string, ParsedFormulaResult>();
-const MAX_CACHE_SIZE = 1000;
-
-export const parseCurrencyFormula = (input: any): ParsedFormulaResult => {
-  if (input === undefined || input === null || input === '' || input === 0 || input === '0') {
-    return { total: 0, items: [], displayString: '' };
-  }
-
-  if (typeof input === 'number') {
-    if (isNaN(input)) return { total: 0, items: [], displayString: '' };
-    return {
-      total: input,
-      items: [{ amount: input, label: 'Khoản chi' }],
-      displayString: input.toLocaleString('vi-VN') + ' đ'
-    };
-  }
-
-  const str = String(input).trim();
-  if (!str || str === '0' || str === 'undefined' || str === 'null') {
-    return { total: 0, items: [], displayString: '' };
-  }
-
-  if (formulaCache.has(str)) {
-    return formulaCache.get(str)!;
-  }
-
-  // Fast path for simple numeric strings without formula characters
-  if (/^-?[0-9.,\s]+$/.test(str)) {
-    const cleanStr = str.replace(/[.,\s]/g, '');
-    const num = cleanStr ? parseFloat(cleanStr) : 0;
-    const res = {
-      total: isNaN(num) ? 0 : num,
-      items: [{ amount: isNaN(num) ? 0 : num, label: 'Khoản chi' }],
-      displayString: num ? num.toLocaleString('vi-VN') + ' đ' : ''
-    };
-    if (formulaCache.size >= MAX_CACHE_SIZE) formulaCache.clear();
-    formulaCache.set(str, res);
-    return res;
-  }
-
-  const parts = str.split(/[+\n;]/);
-  const items: { amount: number; label: string }[] = [];
-  let total = 0;
-
-  for (let i = 0; i < parts.length; i++) {
-    const trimmed = parts[i].trim();
-    if (!trimmed) continue;
-
-    const numRegex = /(-?[0-9.,]+)\s*([kKmM]?)/;
-    const match = trimmed.match(numRegex);
-    if (match) {
-      const numStr = match[1].replace(/[.,]/g, '');
-      let val = parseFloat(numStr) || 0;
-      const unit = (match[2] || '').toLowerCase();
-      if (unit === 'k') {
-        val *= 1000;
-      } else if (unit === 'm') {
-        val *= 1000000;
-      }
-
-      let label = trimmed.replace(match[0], '').trim();
-      label = label.replace(/^\s*[()]\s*/, '').replace(/\s*[()]\s*$/, '').trim();
-
-      items.push({
-        amount: val,
-        label: label || 'Khoản chi'
-      });
-      total += val;
-    }
-  }
-
-  const displayString = items
-    .map(itm => `${itm.amount.toLocaleString('vi-VN')} đ${itm.label !== 'Khoản chi' ? ` (${itm.label})` : ''}`)
-    .join(' + ');
-
-  const res: ParsedFormulaResult = {
-    total,
-    items,
-    displayString
-  };
-
-  if (formulaCache.size >= MAX_CACHE_SIZE) formulaCache.clear();
-  formulaCache.set(str, res);
-  return res;
 };
 
 export const handleCostInputChange = (value: string, updateFn: (val: string) => void) => {
@@ -162,7 +79,7 @@ export const getRowComputed = (row: any): ComputedRowValues => {
   const dtCtySauVat = Math.round(dtCtyChuaVat * 1.08);
 
   // Cá nhân chạy ngoài (Tất cả lấy số trước VAT)
-  const cnFb = parseCurrencyFormula(row.caNhanFb ?? row.caNhan ?? row.caNhanCost ?? row.otherCost).total;
+  const cnFb = parseCurrencyFormula(row.caNhanFb ?? row.caNhan ?? row.caNhanCost ?? row.otherCost ?? row.cnFb).total;
   const cnDangTin = parseCurrencyFormula(row.caNhanDangTin ?? row.dangTinCaNhanCost).total;
   const cnZalo = parseCurrencyFormula(row.caNhanZalo ?? row.zaloCost).total;
   const cnGoogle = parseCurrencyFormula(row.caNhanGoogle ?? row.googleCost).total;
@@ -180,30 +97,9 @@ export const getRowComputed = (row: any): ComputedRowValues => {
   // Cột Z: TỔNG = K + Q + S + Y + Cá nhân nạp tiền qua công ty
   const grandTotal = dTotalSauVat + vTotalSauVat + dtCtySauVat + cnTotal + cnNapTienCty;
 
-  // Tiền trên Hóa đơn (KHÔNG vào TỔNG). Đang sửa (chuỗi công thức) → parse field; không thì hoaDonLines.
-  let hoaDonTien = 0;
-  const hdRaw = row.hoaDonTien;
-  const hdEditing = typeof hdRaw === 'string' && /[+\n;(kKmM]/.test(hdRaw);
-  if (hdEditing) hoaDonTien = parseCurrencyFormula(hdRaw).total;
-  else if (Array.isArray(row.hoaDonLines) && row.hoaDonLines.length)
-    hoaDonTien = row.hoaDonLines.reduce((sum: number, x: any) => sum + (Number(x?.amount) || 0), 0);
-  else hoaDonTien = parseCurrencyFormula(hdRaw).total;
+  const hoaDonTien = invoiceTotal(row);
   const hoaDonNo = hoaDonTien - grandTotal;
-
-  // Tiền trên Hóa đơn theo từng kênh (bố cục từ T11/2026)
-  const hoaDonFb = parseCurrencyFormula(row.hoaDonFb).total;
-  const hoaDonZalo = parseCurrencyFormula(row.hoaDonZalo).total;
-  const hoaDonTiktok = parseCurrencyFormula(row.hoaDonTiktok).total;
-  const hoaDonGoogle = parseCurrencyFormula(row.hoaDonGoogle).total;
-  const hoaDonDangTin = parseCurrencyFormula(row.hoaDonDangTin).total;
-  const hoaDonUCall = parseCurrencyFormula(row.hoaDonUCall).total;
-  const hoaDonNativeAds = parseCurrencyFormula(row.hoaDonNativeAds).total;
-  const hoaDonKhac = parseCurrencyFormula(row.hoaDonKhac).total;
-  const hoaDonChannelsSum = hoaDonFb + hoaDonZalo + hoaDonTiktok + hoaDonGoogle + hoaDonDangTin + hoaDonUCall + hoaDonNativeAds + hoaDonKhac;
-  const hasHoaDonChannels = [row.hoaDonFb, row.hoaDonZalo, row.hoaDonTiktok, row.hoaDonGoogle, row.hoaDonDangTin, row.hoaDonUCall, row.hoaDonNativeAds, row.hoaDonKhac]
-    .some((v) => v != null && v !== '' && v !== 0 && v !== '0');
-  // Tổng tiền trên hóa đơn: bản ghi mới (có kênh) = Σ kênh; bản cũ = hoaDonTien.
-  const hoaDonTong = hasHoaDonChannels ? hoaDonChannelsSum : hoaDonTien;
+  const hoaDonTong = hoaDonTien;
   const chenhLechHD = grandTotal - hoaDonTong;
 
   // Cột AA: Số Lead
@@ -219,7 +115,7 @@ export const getRowComputed = (row: any): ComputedRowValues => {
     hoaDonTien,
     hoaDonNo,
     cnNopTien,
-    hoaDonFb, hoaDonZalo, hoaDonTiktok, hoaDonGoogle, hoaDonDangTin, hoaDonUCall, hoaDonNativeAds, hoaDonKhac,
+    ...invoiceChannels(row),
     hoaDonTong, chenhLechHD
   };
 };
@@ -424,11 +320,6 @@ export const getSortValue = (item: any, key: string, teams: any[] = [], blocks: 
   }
 };
 
-/** «Tiền trên hoá đơn» theo kênh (bố cục từ T11/2026). */
-export const HOA_DON_CHANNEL_FIELDS = [
-  'hoaDonFb', 'hoaDonZalo', 'hoaDonTiktok', 'hoaDonGoogle', 'hoaDonDangTin', 'hoaDonUCall', 'hoaDonNativeAds', 'hoaDonKhac',
-] as const;
-
 /** Các ô tiền được lưu chi tiết từng dòng (costBreakdowns) để xem lại / sửa lại sau khi lưu. */
 export const COST_BREAKDOWN_FIELDS = [
   'digitalFb', 'digitalZalo', 'digitalTiktok', 'digitalKhac',
@@ -445,6 +336,7 @@ export const buildCostBreakdownsOfRecord = (rowState: any) => {
 
   const breakdowns: any = {};
   for (const field of fields) {
+    if (field === 'hoaDonTien' && hasInvoiceChannels(rowState)) continue;
     const val = rowState[field] || '';
     const parsed = parseCurrencyFormula(val);
     if (parsed.items.length > 0) {
@@ -456,6 +348,27 @@ export const buildCostBreakdownsOfRecord = (rowState: any) => {
     }
   }
   return breakdowns;
+};
+
+/** Các trường hóa đơn dùng chung khi tạo và cập nhật bản ghi. */
+export const buildInvoicePayload = (row: any, comp: ComputedRowValues, costBreakdowns: ReturnType<typeof buildCostBreakdownsOfRecord>) => {
+  let hoaDonLines: { amount: number; note: string }[] = [];
+  if (!hasInvoiceChannels(row)) {
+    const items = (costBreakdowns.hoaDonTien?.items || []) as ReturnType<typeof parseCurrencyFormula>['items'];
+    if (items.length) {
+      hoaDonLines = items.map(({ amount, label }) => ({ amount, note: label === 'Khoản chi' ? '' : label }));
+    } else if (comp.hoaDonTien) {
+      hoaDonLines = [{ amount: comp.hoaDonTien, note: '' }];
+    }
+  }
+  return {
+    ...Object.fromEntries(HOA_DON_CHANNEL_FIELDS.map((field) => [field, comp[field]])),
+    hoaDonTien: comp.hoaDonTien,
+    hoaDonNo: comp.hoaDonNo,
+    hoaDonTong: comp.hoaDonTong,
+    chenhLechHD: comp.chenhLechHD,
+    hoaDonLines,
+  };
 };
 
 /**

@@ -89,11 +89,7 @@ export interface AcceptanceRecord {
   isDraft?: boolean;
 }
 
-export interface ParsedFormulaResult {
-  total: number;
-  items: { amount: number; label: string }[];
-  displayString: string;
-}
+export type { ParsedFormulaResult } from '../../../lib/vnext/currencyFormula';
 
 export interface ComputedRowValues {
   dFb: number;
