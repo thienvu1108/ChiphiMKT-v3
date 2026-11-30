@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { doc, setDoc, updateDoc } from 'firebase/firestore';
 import { weeklyEditAccess, editMeta } from '../lib/weeklyEdit';
-import { Card, Btn, Badge, Th, Td, Field, Select, MoneyInput, Input, Kpi, Empty, Pct, Modal, fmt, fmtM, vnTime, useToast , SearchSelect } from './ui';
+import { Card, Btn, Badge, Th, Td, Field, Select, MoneyInput, Input, Kpi, Empty, LoadingBlock, Pct, Modal, fmt, fmtM, vnTime, useToast , SearchSelect } from './ui';
 import { vnCan } from './ctx';
 import { type VCtx, projectName, teamName, blockName, userName, uidOf, blockOfTeam, useWeekly, isAdm, canViewAll } from './ctx';
 import { userNsByProject, type NsLine } from '../../lib/vnext/budget';
@@ -54,9 +54,10 @@ function DotChips({ period, dot, onChange, submitted, month }: { period: string;
 
 /** Form Báo cáo tuần của user — dự án lấy tự động từ NS đã đăng ký. */
 /** blockId: GĐ Khối nộp cho Khối mình (không thuộc Phòng). */
-export function WeeklyForm({ c, period, lines, blockId }: { c: VCtx; period: string; lines: NsLine[]; blockId?: string }) {
+export function WeeklyForm({ c, period, lines, linesLoaded = true, blockId }: { c: VCtx; period: string; lines: NsLine[]; linesLoaded?: boolean; blockId?: string }) {
   const { toast, node } = useToast();
-  const { reports } = useWeekly(c, period, 'mine');
+  const { reports, loaded: weeklyLoaded } = useWeekly(c, period, 'mine');
+  const formLoaded = linesLoaded && weeklyLoaded;
   const sup = useSupport(c, [period], { mine: true });
   const pay = usePayMap(c.db);
   const cd = currentDot(period);
@@ -131,6 +132,8 @@ export function WeeklyForm({ c, period, lines, blockId }: { c: VCtx; period: str
       toast(over.length ? `Đã lưu. ⚠ ${over.length} dự án vượt NS` : cur ? 'Đã lưu thay đổi báo cáo' : 'Đã nộp báo cáo');
     } catch (e: any) { toast('Không lưu được: ' + (e?.code || e?.message), 'err'); }
   };
+
+  if (!formLoaded) return <div className="space-y-3">{node}<Card><LoadingBlock label="Đang tải báo cáo tuần…" /></Card></div>;
 
   return (
     <div className="space-y-3">
@@ -213,7 +216,7 @@ export function WeeklyForm({ c, period, lines, blockId }: { c: VCtx; period: str
 export type RollScope = { teamIds?: string[]; blockIds?: string[]; projectIds?: string[] };
 
 export function useRollup(c: VCtx, period: string, dot: DotSel, lines: NsLine[], scope: RollScope, filters: { blockId?: string; teamId?: string; projectId?: string }) {
-  const { reports: allReports } = useWeekly(c, period, 'all', scope.blockIds);
+  const { reports: allReports, loaded: weeklyLoaded } = useWeekly(c, period, 'all', scope.blockIds);
   const sup = useSupport(c, [period], scope.blockIds ? { blockIds: scope.blockIds } : scope.teamIds ? {} : {});
   const pay = usePayMap(c.db);
   const includeLine = useMemo(() => (l: NsLine) => reportableNsInclude(l, sup, pay), [sup, pay]);
@@ -241,8 +244,8 @@ export function useRollup(c: VCtx, period: string, dot: DotSel, lines: NsLine[],
       const sub = rollup({ period, dot, users, reports: reports.map((r) => ({ ...r, items: r.items.filter((i) => keep.has(i.projectId)) })), nsByUser: new Map([...nsByUser].map(([k, m]) => [k, new Map([...m].filter(([p]) => keep.has(p)))])), projectId: filters.projectId });
       res = sub;
     }
-    return { ...res, reports };
-  }, [c, period, dot, reportableLines, scope, filters.blockId, filters.teamId, filters.projectId, allReports, sup]);
+    return { ...res, reports, loaded: weeklyLoaded };
+  }, [c, period, dot, reportableLines, scope, filters.blockId, filters.teamId, filters.projectId, allReports, sup, weeklyLoaded]);
 }
 
 export async function exportRollupXlsx(c: VCtx, period: string, dot: DotSel, rows: ProjectRow[], fileName: string) {
@@ -297,7 +300,7 @@ function ProjectRowsTable({ c, rows, levels, onEdit }: { c: VCtx; rows: ProjectR
   );
 }
 
-export function RollupView({ c, period, lines, scope, title, levels = ['block', 'team', 'user'], showFilters = true, allowExport = true }: { c: VCtx; period: string; lines: NsLine[]; scope: RollScope; title: string; levels?: ('block' | 'team' | 'user')[]; showFilters?: boolean; allowExport?: boolean }) {
+export function RollupView({ c, period, lines, linesLoaded = true, scope, title, levels = ['block', 'team', 'user'], showFilters = true, allowExport = true }: { c: VCtx; period: string; lines: NsLine[]; linesLoaded?: boolean; scope: RollScope; title: string; levels?: ('block' | 'team' | 'user')[]; showFilters?: boolean; allowExport?: boolean }) {
   const cd = currentDot(period);
   const [dotN, setDot] = useState(cd >= 1 && cd <= 4 ? cd : cd > 4 ? 4 : 1);
   const [monthView, setMonthView] = useState(false);
@@ -407,7 +410,7 @@ export function RollupView({ c, period, lines, scope, title, levels = ['block', 
       </Card>
       <Card>
         <div className="px-4 py-3 font-semibold text-[14px] border-b border-[var(--mh-border)]">Tổng hợp theo Dự án · {dotLabel}</div>
-        {!projOpts.length ? <Empty>Chưa có báo cáo</Empty> : (
+        {!(linesLoaded && data.loaded !== false) ? <LoadingBlock label="Đang tải báo cáo…" /> : !projOpts.length ? <Empty>Chưa có báo cáo</Empty> : (
           <div className="overflow-x-auto"><table data-mh-responsive className="w-full"><thead><tr><Th>Dự án</Th><Th r>Người báo cáo</Th><Th r>NS</Th><Th r>Chi phí luỹ kế</Th><Th r>Chi đợt này</Th><Th r>% dùng</Th><Th r>Lead</Th><Th r>Khách QT</Th><Th r>Số căn chốt</Th><Th r>Giá TB/lead</Th></tr></thead><tbody>
             {projOpts.map((p) => <tr key={p.projectId} className={p.cum > p.ns && p.ns > 0 ? 'bg-red-50/50' : ''}><Td className="font-medium">{projectName(c, p.projectId)}</Td><Td r>{p.reporters}</Td><Td r>{fmt(p.ns)}</Td><Td r>{fmt(p.cum)}</Td><Td r>{fmt(p.dotCost)}</Td><Td r><Pct pct={p.ns ? Math.round((p.cum / p.ns) * 1000) / 10 : null} over={p.cum > p.ns && p.ns > 0} /></Td><Td r>{fmt(p.leads)}</Td><Td r>{fmt(p.interested)}</Td><Td r>{fmt(p.closedUnits)}</Td><Td r>{p.leads ? fmt(p.cum / p.leads) : '—'}</Td></tr>)}
           </tbody></table></div>

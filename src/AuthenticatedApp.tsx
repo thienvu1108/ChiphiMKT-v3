@@ -1786,6 +1786,7 @@ export default function AuthenticatedApp() {
   const [finalAcceptances, setFinalAcceptances] = useState<any[]>([]);
   const [docProcessingStatus, setDocProcessingStatus] = useState<any[]>([]);
   const [supportRequests, setSupportRequests] = useState<any[]>([]);
+  const [supportLoaded, setSupportLoaded] = useState(false);
 
   // Pagination states for 20 items per page
   const [projectPage, setProjectPage] = useState(1);
@@ -6488,33 +6489,7 @@ export default function AuthenticatedApp() {
       setDocProcessingStatus([]);
     }
 
-    // Listen to support requests
-    let unsubSupport = () => {};
-    if (isAdmin || isMod || isAccountant) {
-      const qSupport = query(collection(db, 'supportRequests'), orderBy('createdAt', 'desc'), limit(1000));
-      unsubSupport = onSnapshot(qSupport, (snapshot) => {
-        const raw = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
-        const sanitized = raw.map(sr => ({
-          ...sr,
-          teamName: convertMhToMay(sr.teamName),
-          userTeam: convertMhToMay(sr.userTeam)
-        }));
-        const ms = (v: any) => (v?.toMillis ? v.toMillis() : (typeof v === 'number' ? v : Date.parse(v) || 0));
-        sanitized.sort((a: any, b: any) => ms(b.createdAt) - ms(a.createdAt));
-        setSupportRequests(sanitized);
-      }, (error) => handleFirestoreError(error, OperationType.LIST, 'supportRequests'));
-    } else {
-      const qSupport = query(collection(db, 'supportRequests'), where('userId', '==', user.uid), limit(500)); // không orderBy → không cần composite index; sắp xếp ở client
-      unsubSupport = onSnapshot(qSupport, (snapshot) => {
-        const raw = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
-        const sanitized = raw.map(sr => ({
-          ...sr,
-          teamName: convertMhToMay(sr.teamName),
-          userTeam: convertMhToMay(sr.userTeam)
-        }));
-        setSupportRequests(sanitized);
-      }, (error) => handleFirestoreError(error, OperationType.LIST, 'supportRequests'));
-    }
+    // supportRequests: dedicated early effect below — do not wait on this bundle.
 
     return () => {
       unsubProjects();
@@ -6523,9 +6498,39 @@ export default function AuthenticatedApp() {
       unsubEfficiency();
       unsubDocProcessing();
       unsubFinalAcceptances();
-      unsubSupport();
     };
   }, [user?.uid, userRole, isAdmin, isSuperAdmin, isMod, isAccountant, isGDDA, isGDKhoi, isGDKD, isAssistant, isTroLyKhoi, isTruongBanKd, hasPermission, canListen, rolePermissionsList, (userProfile?.assignedProjects || []).slice().sort().join(','), gdkdScopeKey, ntKhoiScopeKey, ntBanProjectsKey, effectiveRoleKey]);
+
+
+  // Start support inbox immediately after auth (do not wait for the role-scoped
+  // bundle: tearing that effect down during boot delayed the first snapshot ~6–12s
+  // and the inbox looked empty).
+  const supportScope = (isAdmin || isMod || isAccountant) ? 'all' : (user?.uid ? 'mine' : 'none');
+  useEffect(() => {
+    if (!user || supportScope === 'none') {
+      setSupportRequests([]);
+      setSupportLoaded(supportScope === 'none');
+      return;
+    }
+    setSupportLoaded(false);
+    const sanitize = (snapshot: any) => snapshot.docs.map((d: any) => {
+      const sr = { id: d.id, ...d.data() as any };
+      return { ...sr, teamName: convertMhToMay(sr.teamName), userTeam: convertMhToMay(sr.userTeam) };
+    });
+    const unsub = supportScope === 'all'
+      ? onSnapshot(query(collection(db, 'supportRequests'), orderBy('createdAt', 'desc'), limit(1000)), (snapshot) => {
+          const sanitized = sanitize(snapshot);
+          const ms = (v: any) => (v?.toMillis ? v.toMillis() : (typeof v === 'number' ? v : Date.parse(v) || 0));
+          sanitized.sort((a: any, b: any) => ms(b.createdAt) - ms(a.createdAt));
+          setSupportRequests(sanitized);
+          setSupportLoaded(true);
+        }, (error) => { handleFirestoreError(error, OperationType.LIST, 'supportRequests'); setSupportLoaded(true); })
+      : onSnapshot(query(collection(db, 'supportRequests'), where('userId', '==', user.uid), limit(500)), (snapshot) => {
+          setSupportRequests(sanitize(snapshot));
+          setSupportLoaded(true);
+        }, (error) => { handleFirestoreError(error, OperationType.LIST, 'supportRequests'); setSupportLoaded(true); });
+    return () => unsub();
+  }, [user?.uid, supportScope]);
 
   // Tab-gated acceptances listener in its own effect: switching menus must not
   // tear down projects/users/logs/support/efficiency (that froze the UI and
@@ -21695,6 +21700,7 @@ export default function AuthenticatedApp() {
                 user={user} 
                 userProfile={userProfile}
                 supportRequests={supportRequests}
+                supportLoaded={supportLoaded}
                 handleFirestoreError={handleFirestoreError}
               />
             )}
@@ -24456,7 +24462,7 @@ const DocDetailDialog = ({
  * Allows users to submit issues and admins to reply.
  */
 const SupportManager = React.memo(({ 
-  isAdmin, isMod, isAccountant, user, userProfile, supportRequests, handleFirestoreError 
+  isAdmin, isMod, isAccountant, user, userProfile, supportRequests, supportLoaded, handleFirestoreError 
 }: any) => {
   const [isAddingRequest, setIsAddingRequest] = useState(false);
   const [requestTitle, setRequestTitle] = useState('');
@@ -24566,7 +24572,17 @@ const SupportManager = React.memo(({
       </div>
 
       <div className="grid grid-cols-1 gap-6">
-        {supportRequests.length === 0 ? (
+        {!supportLoaded ? (
+          <Card className="border-dashed border-2 border-[var(--mh-border)] bg-[var(--mh-surface-2)]/50 rounded-[32px]">
+            <CardContent className="flex flex-col items-center justify-center py-20 text-center space-y-4">
+              <div className="w-12 h-12 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" aria-hidden />
+              <div className="space-y-1">
+                <p className="text-[var(--mh-text-3)] font-black uppercase tracking-widest text-xs">Đang tải…</p>
+                <p className="text-[var(--mh-text-3)] text-sm font-medium">Đang lấy danh sách yêu cầu hỗ trợ</p>
+              </div>
+            </CardContent>
+          </Card>
+        ) : supportRequests.length === 0 ? (
           <Card className="border-dashed border-2 border-[var(--mh-border)] bg-[var(--mh-surface-2)]/50 rounded-[32px]">
             <CardContent className="flex flex-col items-center justify-center py-20 text-center space-y-4">
               <div className="w-20 h-20 bg-[var(--mh-surface)] rounded-3xl shadow-xl flex items-center justify-center rotate-3">

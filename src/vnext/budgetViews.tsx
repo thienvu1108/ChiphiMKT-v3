@@ -2,7 +2,7 @@ import { pushNotif, khoiManagers } from './notify';
 import { lockBlock, useLocks, pastBlock } from './locks';
 const PastTag = () => <span data-testid="vn-past-locked" title="Kỳ đã qua — chỉ Super Admin được sửa / xoá" className="inline-flex items-center rounded-full border border-[#D5DCE5] bg-[var(--mh-surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--mh-text-2)] mr-1">🔒 Kỳ đã khoá</span>;
 import React, { useMemo, useState } from 'react';
-import { Card, Btn, Badge, Th, Td, Field, Select, MoneyInput, Input, Modal, Kpi, Empty, fmt, fmtM, vnTime, useToast, SearchSelect, StickyFormBar } from './ui';
+import { Card, Btn, Badge, Th, Td, Field, Select, MoneyInput, Input, Modal, Kpi, Empty, LoadingBlock, fmt, fmtM, vnTime, useToast, SearchSelect, StickyFormBar } from './ui';
 import { type VCtx, isAdm, gdkdTeams, projectName, teamName, blockName, userName, teamsOfBlock, blockOfTeam } from './ctx';
 import { asArr } from './ctx';
 import { summarizeTeam, summarizeBlock, blockTeamIds, checkEdit, isNsLinePaid, canRegisterAsUser, canRegisterUserNs, canRegisterAsKhoi, type NsLine, type ProjectRow, legacyOf } from '../../lib/vnext/budget';
@@ -79,7 +79,7 @@ export function HistoryModal({ open, onClose, lines, c, title = 'Lịch sử ch�
 }
 
 /** Tab "Đăng ký Ngân sách MKT" — user tự đăng ký cho Phòng của mình. */
-export function MyRegistration({ c, period, lines }: { c: VCtx; period: string; lines: NsLine[] }) {
+export function MyRegistration({ c, period, lines, linesLoaded = true }: { c: VCtx; period: string; lines: NsLine[]; linesLoaded?: boolean }) {
   const { toast, node } = useToast();
   const mine = lines.filter((l) => l.kind === 'user' && l.ownerUid === c.uid && l.period === period && !l.deleted);
   useLocks(c.db);
@@ -163,7 +163,7 @@ export function MyRegistration({ c, period, lines }: { c: VCtx; period: string; 
       </Card>
       <Card>
         <div className="px-4 py-3 flex items-center gap-2 border-b border-[var(--mh-border)]"><div className="font-semibold text-[14px] flex-1">NS tôi đã đăng ký</div><Badge c="info">Tổng {fmt(total)} đ</Badge><Btn small onClick={() => setHist(true)}>Lịch sử</Btn></div>
-        {!mine.length ? <Empty>Chưa đăng ký dự án nào trong kỳ này</Empty> : (
+        {!linesLoaded ? <LoadingBlock /> : !mine.length ? <Empty>Chưa đăng ký dự án nào trong kỳ này</Empty> : (
           <>
           <div className="md:hidden p-2.5 grid gap-2" data-testid="vn-my-ns-cards">
             {mine.map((l) => {
@@ -240,7 +240,7 @@ export function ProjectOverview({ c, rows, period, showGdk, showTeams, title = '
 }
 
 /** Tab "Ngân sách Phòng" — GĐKD sửa dòng user (bắt buộc lý do) + dòng bổ sung GĐKD chung. readOnly cho GĐK / Kế toán / Trưởng ban. */
-export function TeamBudget({ c, teamId, period, lines, readOnly }: { c: VCtx; teamId: string; period: string; lines: NsLine[]; readOnly?: boolean }) {
+export function TeamBudget({ c, teamId, period, lines, linesLoaded = true, readOnly }: { c: VCtx; teamId: string; period: string; lines: NsLine[]; linesLoaded?: boolean; readOnly?: boolean }) {
   const { toast, node } = useToast();
   useLocks(c.db);
   const open = windowOpenFor(c, period);
@@ -306,13 +306,13 @@ export function TeamBudget({ c, teamId, period, lines, readOnly }: { c: VCtx; te
     <div className="space-y-3">
       <WindowBanner c={c} period={period} />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Kpi label="NS Phòng" value={fmtM(sum.total)} hint={sum.gdkd > 0 ? `= Σ user + ${fmtM(sum.gdkd)} bổ sung cũ` : '= Σ Đăng ký NS user'} />
-        <Kpi label="Σ NS user" value={fmtM(sum.users)} hint={`${userLines.length} dòng`} />
+        <Kpi label="NS Phòng" value={linesLoaded ? fmtM(sum.total) : '…'} hint={sum.gdkd > 0 ? `= Σ user + ${fmtM(sum.gdkd)} bổ sung cũ` : '= Σ Đăng ký NS user'} />
+        <Kpi label="Σ NS user" value={linesLoaded ? fmtM(sum.users) : '…'} hint={`${userLines.length} dòng`} />
         <Kpi label="GĐKD" value={gdkdNames.length || '—'} hint={gdkdNames.length ? gdkdNames.join(', ') : undefined} />
-        <Kpi label="Số dự án" value={sum.rows.length} />
+        <Kpi label="Số dự án" value={linesLoaded ? sum.rows.length : '…'} />
       </div>
       <div className="text-[12px] font-semibold text-[var(--mh-text-2)]">Trạng thái duyệt hỗ trợ MKT · chỉ bản ghi của Phòng</div>
-      <StatusSplitKpis split={split} testId="vn-team-split" />
+      {linesLoaded ? <StatusSplitKpis split={split} testId="vn-team-split" /> : <LoadingBlock label="Đang tải ngân sách…" />}
       <Card>
         <div className="px-4 py-3 flex flex-wrap items-center gap-2 border-b border-[var(--mh-border)]">
           <div className="font-semibold text-[14px] flex-1">Ngân sách Phòng {teamName(c, teamId)} theo dự án</div>
@@ -323,7 +323,7 @@ export function TeamBudget({ c, teamId, period, lines, readOnly }: { c: VCtx; te
           <Btn small onClick={() => setHist(true)}>Lịch sử</Btn>
         </div>
         <LegacyFlag amount={sum.gdkd} what="NS bổ sung GĐKD cũ" />
-        {!sum.rows.length && !deletedUser.length ? <Empty>Chưa có đăng ký trong kỳ</Empty> : (
+        {!linesLoaded ? <LoadingBlock /> : !sum.rows.length && !deletedUser.length ? <Empty>Chưa có đăng ký trong kỳ</Empty> : (
           <div className="overflow-x-auto"><table data-mh-responsive className="w-full"><thead><tr><Th>Dự án / User</Th><PctTh /><Th>Trạng thái</Th><Th r>NS user</Th><Th r>Tổng</Th><Th></Th></tr></thead><tbody>
             {sum.rows.map((r) => {
               const ul = userLines.filter((l) => l.projectId === r.projectId);
@@ -386,7 +386,7 @@ export function TeamBudget({ c, teamId, period, lines, readOnly }: { c: VCtx; te
 }
 
 /** Ngân sách Khối (thay màn "Ngân sách Khối" cũ). Phòng chỉ đọc với GĐK; GĐK nhập dòng bổ sung GĐK. Admin: mọi Khối. */
-export function KhoiBudget({ c, blockIds, period, lines, defaultAll = false }: { c: VCtx; blockIds: string[]; period: string; lines: NsLine[]; defaultAll?: boolean }) {
+export function KhoiBudget({ c, blockIds, period, lines, linesLoaded = true, defaultAll = false }: { c: VCtx; blockIds: string[]; period: string; lines: NsLine[]; linesLoaded?: boolean; defaultAll?: boolean }) {
   const { toast, node } = useToast();
   const showAllOpt = defaultAll || (isAdm(c) && blockIds.length > 1);
   const [blockId, setBlockId] = useState(showAllOpt ? '' : (blockIds[0] || ''));
@@ -454,13 +454,13 @@ export function KhoiBudget({ c, blockIds, period, lines, defaultAll = false }: {
       <WindowBanner c={c} period={period} />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <span hidden data-testid="vn-ns-khoi-total" data-v={sum.total} data-phong={sum.phong} data-gdk={sum.gdk} data-block={allMode ? 'ALL' : bid} />
-        <Kpi label="NS Khối" value={fmtM(sum.total)} hint={allMode ? '= Σ mọi Khối' : '= Σ Phòng + NS GĐ Khối'} />
-        <Kpi label="Σ NS Phòng" value={fmtM(sum.phong)} hint={`${sum.teams.length} Phòng${allMode ? ' · mọi Khối' : ''}`} />
-        <Kpi label="NS GĐ Khối" value={fmtM(sum.gdk)} hint={(() => { const o = sum.rows.reduce((a: number, r: any) => a + (r.gdkOld || 0), 0); return o > 0 ? `gồm ${fmtM(o)} bổ sung GĐK cũ` : 'GĐ Khối / Trợ lý Khối đăng ký'; })()} />
-        <Kpi label="Số dự án" value={sum.rows.length} />
+        <Kpi label="NS Khối" value={linesLoaded ? fmtM(sum.total) : '…'} hint={allMode ? '= Σ mọi Khối' : '= Σ Phòng + NS GĐ Khối'} />
+        <Kpi label="Σ NS Phòng" value={linesLoaded ? fmtM(sum.phong) : '…'} hint={`${sum.teams.length} Phòng${allMode ? ' · mọi Khối' : ''}`} />
+        <Kpi label="NS GĐ Khối" value={linesLoaded ? fmtM(sum.gdk) : '…'} hint={(() => { const o = sum.rows.reduce((a: number, r: any) => a + (r.gdkOld || 0), 0); return o > 0 ? `gồm ${fmtM(o)} bổ sung GĐK cũ` : 'GĐ Khối / Trợ lý Khối đăng ký'; })()} />
+        <Kpi label="Số dự án" value={linesLoaded ? sum.rows.length : '…'} />
       </div>
       <div className="text-[12px] font-semibold text-[var(--mh-text-2)]">Trạng thái duyệt hỗ trợ MKT (khớp mục Duyệt hỗ trợ MKT)</div>
-      <StatusSplitKpis split={split} testId="vn-khoi-split" />
+      {linesLoaded ? <StatusSplitKpis split={split} testId="vn-khoi-split" /> : <LoadingBlock label="Đang tải ngân sách…" />}
       <Card>
         <div className="px-4 py-3 flex flex-wrap items-center gap-2 border-b border-[var(--mh-border)]"><div className="font-semibold text-[14px] flex-1">Ngân sách theo Phòng · {allMode ? 'Tất cả các Khối' : blockName(c, bid)}</div><Badge c="mute">Số Phòng chỉ xem</Badge><Btn small onClick={() => setHist(true)}>Lịch sử</Btn></div>
         <LegacyFlag amount={sum.legacy} what="NS bổ sung cũ (GĐKD/GĐK)" />
@@ -498,7 +498,7 @@ export function KhoiBudget({ c, blockIds, period, lines, defaultAll = false }: {
 }
 
 /** Quản lý Khối › «Đăng ký MKT»: GĐ Khối tự đăng ký Ngân sách MKT cho Khối mình (dòng kind 'khoi', tính vào NS Khối). */
-export function KhoiRegistration({ c, period, lines, blockIds }: { c: VCtx; period: string; lines: NsLine[]; blockIds: string[] }) {
+export function KhoiRegistration({ c, period, lines, linesLoaded = true, blockIds }: { c: VCtx; period: string; lines: NsLine[]; linesLoaded?: boolean; blockIds: string[] }) {
   const { toast, node } = useToast();
   const [bpick, setBpick] = useState(blockIds[0] || '');
   const bid = blockIds.includes(bpick) ? bpick : blockIds[0] || '';
@@ -560,7 +560,7 @@ export function KhoiRegistration({ c, period, lines, blockIds }: { c: VCtx; peri
       </Card>
       <Card>
         <div className="px-4 py-3 flex items-center gap-2 border-b border-[var(--mh-border)]"><div className="font-semibold text-[14px] flex-1">NS tôi đã đăng ký</div><Badge c="info">Tổng {fmt(total)} đ</Badge><Btn small onClick={() => setHist(true)}>Lịch sử</Btn></div>
-        {!mine.length ? <Empty>Chưa đăng ký dự án nào trong kỳ này</Empty> : (
+        {!linesLoaded ? <LoadingBlock /> : !mine.length ? <Empty>Chưa đăng ký dự án nào trong kỳ này</Empty> : (
           <div className="overflow-x-auto"><table data-mh-responsive className="w-full"><thead><tr><Th>Dự án</Th><PctTh /><Th r>Ngân sách (đ)</Th><Th>Cập nhật</Th><Th></Th></tr></thead><tbody>
             {mine.map((l) => (
               <tr key={l.id}>

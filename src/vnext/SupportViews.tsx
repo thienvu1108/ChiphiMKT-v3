@@ -12,7 +12,7 @@ import { StatusBadge, SummaryBox, useViewMode, ViewToggle } from './statusUi';
 import type { St5 } from '../../lib/vnext/status';
 import { usePendingRequests, actionablePending, ApprovalsPanel } from './onboardingViews';
 import { type VCtx, isAdm, canViewAll, isKhoiMgr, gdkdTeams, projectName, teamName, blockName, userName, vnCan, notifyUser, useNsLines } from './ctx';
-import { Card, Btn, Badge, Th, Td, Field, Input, Modal, Empty, fmt, vnTime, useToast, SearchSelect, Kpi , FilterSheet} from './ui';
+import { Card, Btn, Badge, Th, Td, Field, Input, Modal, Empty, LoadingBlock, fmt, vnTime, useToast, SearchSelect, Kpi , FilterSheet} from './ui';
 import { PeriodPicker, defaultPeriod } from './PeriodPicker';
 import { periodLabel } from '../../lib/vnext/period';
 import { baseSupportPctAtPeriod, fmtPct, excelSupportPctFields } from '../../lib/vnext/supportPct';
@@ -239,7 +239,7 @@ function Filters({ c, rows, f, setF, showStatus = true, buckets = false }: { c: 
 }
 
 /** Quản lý Khối › Duyệt hỗ trợ MKT (GĐ Khối / Trợ lý Khối của Khối; Admin). */
-export function SupportReviewPanel({ c, blockId, period, lines }: { c: VCtx; blockId?: string; period: string; lines: NsLine[] }) {
+export function SupportReviewPanel({ c, blockId, period, lines, linesLoaded = true }: { c: VCtx; blockId?: string; period: string; lines: NsLine[]; linesLoaded?: boolean }) {
   const sup = useSupport(c, [period], { blockIds: blockId ? [blockId] : [] });
   const own = lines.filter((l) => supportable(l) && l.period === period && l.blockId === blockId);
   const canSee = canSeeOthersKyc(c.role);
@@ -293,7 +293,7 @@ export function SupportReviewPanel({ c, blockId, period, lines }: { c: VCtx; blo
         <Filters c={c} rows={all} f={f} setF={setF} />
         {canExport && <Btn onClick={() => exportXlsx(c, rows, exportFileName({ blockCode: blockId ? blockCodeOf(c.blocks.find((b) => b.id === blockId)) || blockId : '', month: period, teamCode: f.teamId ? teamCodeOf(c.teams.find((t) => t.id === f.teamId)) : '', projectName: f.projectId ? projectName(c, f.projectId) : '' }, 'xlsx'))} data-testid="vn-support-export">⬇ Xuất Excel</Btn>}
       </div>
-      <StatusSplitKpis split={split} testId="vn-support-split" onPick={(st) => setF({ ...f, status: st })} active={f.status} />
+      {linesLoaded ? <StatusSplitKpis split={split} testId="vn-support-split" onPick={(st) => setF({ ...f, status: st })} active={f.status} /> : <LoadingBlock label="Đang tải ngân sách…" />}
       <Card>
         <div className="px-4 py-3 flex flex-wrap items-center gap-2 border-b border-[var(--mh-border)]">
           <div className="font-semibold text-[14px] flex-1">Duyệt hỗ trợ MKT · {blockName(c, blockId)} · {periodLabel(period)} ({rows.length})</div>
@@ -303,7 +303,7 @@ export function SupportReviewPanel({ c, blockId, period, lines }: { c: VCtx; blo
             <Btn small danger disabled={busy || !selRows.length} onClick={() => { setReason(''); setRej(selRows); }}>Từ chối đã chọn</Btn>
           </>}
         </div>
-        {!rows.length ? <Empty>Không có bản đăng ký nào</Empty> : mode === 'card' ? (
+        {!linesLoaded ? <LoadingBlock /> : !rows.length ? <Empty>Không có bản đăng ký nào</Empty> : mode === 'card' ? (
           <div className="p-2.5 grid gap-2 md:grid-cols-2 xl:grid-cols-3" data-testid="vn-support-cards">
             {rows.map((r) => <div key={r.line.id} data-testid="vn-support-row" data-line={r.line.id} className={`rounded-xl border p-3 space-y-1.5 ${focus === r.line.id ? 'border-[var(--mh-navy)] ring-2 ring-[#BFD0F5]' : 'border-[var(--mh-border)]'}`}>
               <div className="flex items-start gap-2">
@@ -376,7 +376,7 @@ function BucketSummary({ split, onPick, active }: { split: BucketSplit; onPick: 
 
 export function AdminNsRecords({ c }: { c: VCtx }) {
   const [period, setPeriod] = useState(defaultPeriod(c.settings));
-  const { lines } = useNsLines(c, [period], 'all');
+  const { lines, loaded: linesLoaded } = useNsLines(c, [period], 'all');
   const sup = useSupport(c, [period]);
   const pay = usePayMap(c.db);
   const canSee = canSeeOthersKyc(c.role);
@@ -408,7 +408,7 @@ export function AdminNsRecords({ c }: { c: VCtx }) {
         <ViewToggle mode={mode} onChange={setMode} />
       </div>
       <BucketSummary split={splitByBucket(all)} onPick={(st) => setF({ ...f, status: st })} active={f.status} />
-      {!groups.length ? <Card><Empty>Không có bản ghi đăng ký cho bộ lọc này</Empty></Card> : groups.map((g) => (
+      {!linesLoaded ? <Card><LoadingBlock label="Đang tải ngân sách…" /></Card> : !groups.length ? <Card><Empty>Không có bản ghi đăng ký cho bộ lọc này</Empty></Card> : groups.map((g) => (
         <Card key={g.pid} data-testid="vn-admin-ns-group">
           <div className="px-4 py-2.5 flex flex-wrap items-center gap-2 border-b border-[var(--mh-border)] bg-[var(--mh-surface-2)]"><div className="font-semibold text-[14px] flex-1">{projectName(c, g.pid)}{(() => { const e = baseSupportPctAtPeriod(c.projects.find((p) => p.id === g.pid), c.banKds || [], period); return e ? <span className="ml-2 text-[12px] font-medium text-[var(--mh-text-2)]" data-testid="vn-pct-cell" title={e.fallback === 'current' ? 'Không có lịch sử bao phủ kỳ — tỉ lệ hiện tại' : (e.source === 'ban' ? 'Theo Ban KD' : 'Base riêng dự án')}>· Tỉ lệ hỗ trợ MKT {fmtPct(e.pct)}{e.fallback === 'current' ? '*' : ''}</span> : <span className="ml-2 text-[12px] font-medium text-[var(--mh-text-3)]" data-testid="vn-pct-cell">· Tỉ lệ hỗ trợ MKT —</span>; })()}</div><Badge c="info">{g.rs.length} bản ghi · {fmt(g.total)} đ</Badge></div>
           {mode === 'card' ? <div className="p-2.5 grid gap-2 md:grid-cols-2 xl:grid-cols-3">{g.rs.map((r) => <div key={r.line.id} data-testid="vn-admin-ns-row" className="rounded-xl border border-[var(--mh-border)] p-3 space-y-1">
