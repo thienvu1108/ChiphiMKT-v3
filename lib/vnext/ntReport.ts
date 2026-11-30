@@ -19,7 +19,7 @@ export const GROUP_CHANNELS: Record<GroupKey, { key: string; label: string }[]> 
   congTy: [{ key: 'dangTinCtyChuaVat', label: 'Đăng tin công ty' }, { key: 'caNhanNapTienQuaCty', label: 'Cá nhân nạp qua công ty' }, { key: 'hoaDonTien', label: 'Tiền trên Hóa đơn' }, { key: 'hoaDonNo', label: 'Tiền Hóa đơn Nợ' }],
 };
 
-const num = (v: any) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+export const num = (v: any) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const norm = (s: any) => String(s || '').normalize('NFC').toLowerCase().trim();
 
 /** Chuẩn hoá trường month của Nghiệm thu: '2026-09' | '09.2026' | 'Kì 1 - Tháng 8' (năm mặc định theo bản ghi/2026) → 'YYYY-MM'. */

@@ -69,3 +69,13 @@ export function ntSuppSummary(list: any[], cost: (a: any) => number = recordCost
   }
   return { count, total, byTarget: [...by.values()].sort((x, y) => x.month.localeCompare(y.month)) };
 }
+
+/** MC-13: Σ caNhanNopTien theo kỳ được bổ sung (cho sheet «Tóm tắt bổ sung»). */
+export function ntSuppLeads(list: any[]): { total: number; byMonth: Record<string, number> } {
+  const byMonth: Record<string, number> = {}; let total = 0;
+  for (const a of list || []) {
+    const n = Number(a?.caNhanNopTien), l = Number.isFinite(n) ? n : 0, m = ntReportMonth(a);
+    total += l; byMonth[m] = (byMonth[m] || 0) + l;
+  }
+  return { total, byMonth };
+}
