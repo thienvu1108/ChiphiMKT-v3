@@ -16,7 +16,8 @@ import { NT_MANUAL_FEATURE, NT_MANUAL_LABEL, NT_MANUAL_VALUE, ntManualAllowed, i
 import { ManualAssigneeDialog } from '../components/acceptance/ManualAssigneeDialog';
 import { buildReport, buildReconcile, splitNoBudget, isNoBudgetRec, recordCostBeforeVat, normalizeMonth, isAccepted, GROUP_ORDER, GROUP_LABEL, GROUP_CHANNELS, groupCost, recordVat, channelValue, clampShareDays, newToken } from '../../lib/vnext/ntReport';
 import { periodLabel, getPeriodOf, addPeriods } from '../../lib/vnext/period';
-import { ntReportMonth, ntSuppInMonth, ntKindMatch, ntExportPrefix, ntSuppExcelCols, ntSuppSummary, type NtKind } from '../../lib/vnext/ntSuppFilter';
+import { ntReportMonth, ntSuppInMonth, ntKindMatch, ntExportPrefix, ntSuppExcelCols, ntSuppSummary, ntSuppLeads, type NtKind } from '../../lib/vnext/ntSuppFilter';
+import { ntReportExcelRows } from '../../lib/vnext/ntReportExcel';
 import { exportBaseName, blockCodeOf, teamCodeOf } from '../../lib/vnext/exportName';
 import { Deck, exportPptx, printDeck, type DeckData, type DeckImage } from './ntDeck';
 import { listenTeamScoped } from './teamScoped';
@@ -107,17 +108,13 @@ export default function NtReportPage({ c, fixedBlockIds, fixedTeamIds }: { c: VC
   const exportExcel = async () => {
     try {
       const XLSX = await loadXlsx();
-      const data = rep.records.map((r: any) => ({
-        'THÁNG': ntReportMonth(r) || '', 'MÃ': shortCode(r.id), 'PHÒNG': r.teamName || teamName(c, r.teamId), 'NGƯỜI PHỤ TRÁCH': r.implementerName || '',
-        'DỰ ÁN': projectName(c, r.projectId, r.projectName), 'CHI PHÍ (TRƯỚC VAT)': recordCostBeforeVat(r), 'VAT': recordVat(r),
-        'NGOÀI ĐK NS': isNoBudgetRec(r) ? 'Có' : '—', 'LÝ DO NGOÀI ĐK NS': isNoBudgetRec(r) ? String(r.ntNoBudgetReason || '') : '',
-        ...ntSuppExcelCols(r),
-      }));
+      const data = ntReportExcelRows(rep.records, { team: (r: any) => r.teamName || teamName(c, r.teamId), project: (r: any) => projectName(c, r.projectId, r.projectName), code: (r: any) => shortCode(r.id) });
       const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Báo cáo Nghiệm thu');
       if (suppSum) {
-        const rows = suppSum.byTarget.map((t) => ({ 'BỔ SUNG CHO KỲ': periodLabel(t.month), 'SỐ HỒ SƠ': t.count, 'CHI PHÍ (TRƯỚC VAT)': t.total }));
-        rows.push({ 'BỔ SUNG CHO KỲ': 'TỔNG', 'SỐ HỒ SƠ': suppSum.count, 'CHI PHÍ (TRƯỚC VAT)': suppSum.total });
+        const sl = ntSuppLeads(rep.records);
+        const rows = suppSum.byTarget.map((t) => ({ 'BỔ SUNG CHO KỲ': periodLabel(t.month), 'SỐ HỒ SƠ': t.count, 'CHI PHÍ (TRƯỚC VAT)': t.total, 'LEAD': sl.byMonth[t.month] || 0 }));
+        rows.push({ 'BỔ SUNG CHO KỲ': 'TỔNG', 'SỐ HỒ SƠ': suppSum.count, 'CHI PHÍ (TRƯỚC VAT)': suppSum.total, 'LEAD': sl.total });
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Tóm tắt bổ sung');
       }
       XLSX.writeFile(wb, fname + '.xlsx');
