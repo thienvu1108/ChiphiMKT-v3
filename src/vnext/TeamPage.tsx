@@ -8,6 +8,7 @@ import { type VCtx, isAdm, canViewAll, gdkdTeams, teamName, blockName, userName,
 import { RenameUserButton } from './RenameUser';
 import { asArr } from './ctx';
 import { visibleTeams, canRegisterAsUser, canRegisterUserNs, isTeamActive } from '../../lib/vnext/budget';
+import { persistTeamFilter, readStoredTeamFilter, resolveTeamFilter } from '../../lib/vnext/teamFilter';
 import { SectionTabs } from './SectionTabs';
 import { KycCells, useKycMap } from './KycViews';
 import { canSeeOthersKyc } from '../../lib/vnext/kyc';
@@ -34,8 +35,15 @@ export default function TeamPage({ c, navReq }: { c: VCtx; navReq?: { tab: strin
     const ids = new Set([...myGdkd, c.teamId].filter(Boolean));
     return vis.filter((t) => ids.has(t.id));
   }, [c.teams, c.role, all, myGdkd.join(','), c.teamId]);
-  const [teamId, setTeamId] = useState<string>(c.teamId && teamChoices.some((t) => t.id === c.teamId) ? c.teamId : teamChoices[0]?.id || '');
-  const tid = teamChoices.some((t) => t.id === teamId) ? teamId : teamChoices[0]?.id || '';
+  const [teamId, setTeamId] = useState<string>(() => readStoredTeamFilter() || c.teamId || '');
+  useEffect(() => {
+    if (!teamChoices.length) return;
+    const next = resolveTeamFilter(teamChoices, teamId || readStoredTeamFilter(), c.teamId || '');
+    if (next && next !== teamId) setTeamId(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teamChoices.map((t) => t.id).join(','), c.teamId]);
+  const pickTeam = (id: string) => { setTeamId(id); persistTeamFilter(id); };
+  const tid = teamChoices.some((t) => t.id === teamId) ? teamId : (teamChoices.length ? resolveTeamFilter(teamChoices, readStoredTeamFilter(), c.teamId || '') : '');
   const [period, setPeriod] = useState(defaultPeriod(c.settings));
   const isGdkdHere = myGdkd.includes(tid);
   const canManage = all || isGdkdHere;
@@ -45,7 +53,7 @@ export default function TeamPage({ c, navReq }: { c: VCtx; navReq?: { tab: strin
   // Already mounted (đang ở /quan-ly-phong-kd) → menu click still switches the sub-tab.
   useEffect(() => { if (navReq?.tab) setTab(navReq.tab); }, [navReq?.tab, navReq?.n]);
   const defTab = isRegistrant && !isGdkdHere ? 'register' : canManage ? 'budget' : 'members';
-  const { lines } = useNsLines(c, [period], all || isGdkdHere || c.role === 'gd_khoi' || c.role === 'tro_ly_khoi' ? 'all' : 'mine');
+  const { lines, loaded: linesLoaded } = useNsLines(c, [period], all || isGdkdHere || c.role === 'gd_khoi' || c.role === 'tro_ly_khoi' ? 'all' : 'mine');
   // Chờ duyệt: Admin, GĐK/Trợ lý (Phòng trong Khối mình), GĐKD (Phòng mình).
   const reviewOf = (teamId: string) => vnCan(c, 'vn.approvals.review') && !!teamId
     && (isAdm(c) || myGdkd.includes(teamId) || (isKhoiMgr(c) && c.myBlockIds.includes(blockOfTeam(c, teamId) || '')));
@@ -83,7 +91,7 @@ export default function TeamPage({ c, navReq }: { c: VCtx; navReq?: { tab: strin
   return (
     <Shell title="Quản lý Phòng KD" sub="Đăng ký Ngân sách MKT, Báo cáo tuần và Báo cáo Phòng — kỳ 21 → 20 hằng tháng.">
       <div className="flex flex-wrap gap-2 items-end">
-        {teamChoices.length > 1 ? <Field label="Phòng"><SearchSelect value={tid} onChange={setTeamId} options={teamChoices.map((t) => ({ value: t.id, label: `${t.name}${isTeamActive(t) ? '' : ' (Ngừng hoạt động)'}${pendingByTeam[t.id] ? ` (${pendingByTeam[t.id]} chờ duyệt)` : ''}` }))} /></Field>
+        {teamChoices.length > 1 ? <Field label="Phòng"><SearchSelect value={tid} onChange={pickTeam} options={teamChoices.map((t) => ({ value: t.id, label: `${t.name}${isTeamActive(t) ? '' : ' (Ngừng hoạt động)'}${pendingByTeam[t.id] ? ` (${pendingByTeam[t.id]} chờ duyệt)` : ''}` }))} /></Field>
           : <div className="text-[13px]"><div className="text-[11px] text-[var(--mh-text-2)]">Phòng</div><b>{tid ? teamName(c, tid) : 'Chưa có Phòng'}</b></div>}
         <Field label="Kỳ"><PeriodPicker value={period} onChange={setPeriod} settings={c.settings} db={c.db} /></Field>
         {tid && <div className="text-[12px] text-[var(--mh-text-2)] pb-2">Khối: <b>{blockName(c, blockOfTeam(c, tid))}</b></div>}
@@ -91,11 +99,11 @@ export default function TeamPage({ c, navReq }: { c: VCtx; navReq?: { tab: strin
       <SectionTabs items={tabs} value={curTab} onChange={setTab} ariaLabel="Các mục Quản lý Phòng KD" title="Mục Quản lý Phòng KD" className="md:top-[64px]" />
       {!tid ? <Card className="p-5 text-[13px] text-[var(--mh-text-2)]">Bạn chưa thuộc Phòng KD nào.</Card> : (
         <>
-          {curTab === 'register' && <MyRegistration c={c} period={period} lines={lines} />}
-          {curTab === 'budget' && <TeamBudget c={c} teamId={tid} period={period} lines={lines} readOnly={!(isAdm(c) || isGdkdHere)} />}
-          {curTab === 'weekly' && <WeeklyForm c={c} period={period} lines={lines} />}
+          {curTab === 'register' && <MyRegistration c={c} period={period} lines={lines} linesLoaded={linesLoaded} />}
+          {curTab === 'budget' && <TeamBudget c={c} teamId={tid} period={period} lines={lines} linesLoaded={linesLoaded} readOnly={!(isAdm(c) || isGdkdHere)} />}
+          {curTab === 'weekly' && <WeeklyForm c={c} period={period} lines={lines} linesLoaded={linesLoaded} />}
           {curTab === 'approvals' && <ApprovalsPanel c={c} filter={(r) => r.teamId === tid} />}
-          {curTab === 'team-report' && <RollupView c={c} period={period} lines={lines} scope={{ teamIds: [tid] }} title={`Báo cáo Phòng ${teamName(c, tid)}`} levels={['user']} />}
+          {curTab === 'team-report' && <RollupView c={c} period={period} lines={lines} linesLoaded={linesLoaded} scope={{ teamIds: [tid] }} title={`Báo cáo Phòng ${teamName(c, tid)}`} levels={['user']} />}
           {curTab === 'members' && <Members c={c} teamId={tid} />}
           {curTab === 'nt' && <TeamNt c={c} tid={tid} period={period} />}
         </>

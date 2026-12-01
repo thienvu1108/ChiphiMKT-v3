@@ -113,8 +113,9 @@ export function SaEditModal({ c, line, status, paid, projectOpts, onClose, toast
     const chosenKeys = (preview.nts ?? []).filter((nt) => choices[nt.id] === 'move').map((nt) => nt.targetKey);
     const duplicateChoice = new Set(chosenKeys).size !== chosenKeys.length;
     return (
-      <Modal open onClose={back} title={moving ? 'Xác nhận đổi dự án đăng ký NS' : 'Xác nhận đồng bộ số tiền NS'} footer={<><Btn onClick={back} disabled={busy}>Quay lại</Btn><Btn primary onClick={confirm} disabled={busy || paid || duplicateChoice || (moving && (!acknowledged || weeklyConflict))} data-testid="vn-sa-ns-sync-confirm">Xác nhận lưu</Btn></>}>
+      <Modal open onClose={back} title={moving ? 'Xác nhận đổi dự án đăng ký NS' : 'Xác nhận đồng bộ số tiền NS'} footer={<><Btn onClick={back} disabled={busy}>Quay lại</Btn><Btn primary autoFocus onClick={confirm} disabled={busy || paid || duplicateChoice || (moving && (!acknowledged || weeklyConflict))} data-testid="vn-sa-ns-sync-confirm">{busy ? 'Đang lưu…' : 'Xác nhận lưu'}</Btn></>}>
         <div className="space-y-3 text-[13px]" data-testid="vn-sa-ns-sync-modal">
+          <p className="rounded-lg bg-[var(--mh-navy-50,#EEF2FF)] px-3 py-2 text-[12px] font-medium">Bước 2/2 — Kiểm tra thay đổi rồi bấm «Xác nhận lưu». Chưa ghi lên máy chủ cho đến bước này.</p>
           <div>{line.ownerName || userName(c, line.ownerUid)} · {projectName(c, line.projectId)} · {periodLabel(line.period)}</div>
           <div className="text-base font-semibold">{fmt(preview.before.amount)} → {fmt(preview.after.amount)} đ</div>
           {preview.locked && <div className="font-semibold text-[var(--mh-warn)]">Kỳ đã khoá — Super Admin sửa kèm lý do, sẽ ghi audit</div>}
@@ -156,8 +157,9 @@ export function SaEditModal({ c, line, status, paid, projectOpts, onClose, toast
     );
   }
   return (
-    <Modal open onClose={() => { if (!busy) onClose(); }} title="Sửa đăng ký NS (Super Admin)" footer={<><Btn onClick={onClose} disabled={busy}>Huỷ</Btn><Btn primary onClick={submit} disabled={busy || paid} data-testid="vn-sa-ns-edit-save">Lưu</Btn></>}>
+    <Modal open onClose={() => { if (!busy) onClose(); }} title="Sửa đăng ký NS (Super Admin)" footer={<><Btn onClick={onClose} disabled={busy}>Huỷ</Btn><Btn primary onClick={submit} disabled={busy || paid} aria-busy={busy} data-testid="vn-sa-ns-edit-save">{busy ? 'Đang chuẩn bị xác nhận…' : 'Lưu và xác nhận'}</Btn></>}>
       <div className="space-y-3" data-testid="vn-sa-ns-edit-modal">
+        <p className="text-[12px] text-[var(--mh-text-2)]">Bước 1/2 — Sau khi bấm «Lưu và xác nhận», hệ thống xem trước ảnh hưởng rồi hỏi xác nhận trước khi ghi.</p>
         <div className="text-[13px]"><b>{line.ownerName || userName(c, line.ownerUid)}</b> · {periodLabel(line.period)}</div>
         <Field label="Dự án"><SearchSelect value={pid} onChange={setPid} options={projectOpts} className="w-full" /></Field>
         {pid !== line.projectId && <div className="text-[12px] text-[var(--mh-warn)]">Đổi dự án = tạo dòng mới ở dự án mới và xoá mềm dòng cũ.</div>}

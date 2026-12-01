@@ -1786,6 +1786,7 @@ export default function AuthenticatedApp() {
   const [finalAcceptances, setFinalAcceptances] = useState<any[]>([]);
   const [docProcessingStatus, setDocProcessingStatus] = useState<any[]>([]);
   const [supportRequests, setSupportRequests] = useState<any[]>([]);
+  const [supportLoaded, setSupportLoaded] = useState(false);
 
   // Pagination states for 20 items per page
   const [projectPage, setProjectPage] = useState(1);
@@ -6425,42 +6426,7 @@ export default function AuthenticatedApp() {
       setEfficiencyReports([]);
     }
 
-    // Listen to acceptances — gated by permission + active screen (P0 perf)
-    let unsubAcceptances = () => {};
-    const screenNeedsAcceptances = ['home', 'team-mgmt', 'report-nt', 'nt-report', 'admin', 'block-mgmt', 'bankd-mgmt', 'history'].includes(activeTab);
-    const canListenAcceptances = screenNeedsAcceptances && (hasPermission('report_nt.view') || hasPermission('home.view'));
-    if (canListenAcceptances) {
-      if (true) {
-        const qAcceptances = query(collection(db, 'acceptances'), orderBy('month', 'desc'));
-        unsubAcceptances = ntScopedListen('acceptances', qAcceptances, 'implementerUid', (snapshot) => {
-          const raw = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
-          const sanitized = raw.map(a => ({
-            ...a,
-            teamName: convertMhToMay(a.teamName),
-            teamCode: convertMhToMay(a.teamCode)
-          }));
-          setAcceptances(sanitized);
-        }, (error) => handleFirestoreError(error, OperationType.LIST, 'acceptances'));
-      } else {
-        const qAcceptances = query(collection(db, 'acceptances'), where('projectId', 'in', assignedProjs));
-        unsubAcceptances = onSnapshot(qAcceptances, (snapshot) => {
-          const raw = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
-          const sanitized = raw.map(a => ({
-            ...a,
-            teamName: convertMhToMay(a.teamName),
-            teamCode: convertMhToMay(a.teamCode)
-          }));
-          setAcceptances(sanitized);
-        }, (error) => handleFirestoreError(error, OperationType.LIST, 'acceptances'));
-      }
-    } else if ((activeTab === 'team-mgmt' || activeTab === 'team-register' || activeTab === 'team-weekly') && user?.uid) {
-      // Không có quyền NT cũ: chỉ bản ghi mình phụ trách (rules cho phép theo implementerUid).
-      unsubAcceptances = onSnapshot(query(collection(db, 'acceptances'), where('implementerUid', '==', user.uid)), (snapshot) => {
-        setAcceptances(snapshot.docs.map(d => ({ id: d.id, ...d.data() as any })));
-      }, () => setAcceptances([]));
-    } else {
-      setAcceptances([]);
-    }
+    // Acceptances: dedicated effect below — do not resubscribe this bundle on tab change.
 
     // Listen to final acceptances / docProcessing — gated by report_nt / home / staff
     let unsubFinalAcceptances = () => {};
@@ -6523,33 +6489,7 @@ export default function AuthenticatedApp() {
       setDocProcessingStatus([]);
     }
 
-    // Listen to support requests
-    let unsubSupport = () => {};
-    if (isAdmin || isMod || isAccountant) {
-      const qSupport = query(collection(db, 'supportRequests'), orderBy('createdAt', 'desc'), limit(1000));
-      unsubSupport = onSnapshot(qSupport, (snapshot) => {
-        const raw = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
-        const sanitized = raw.map(sr => ({
-          ...sr,
-          teamName: convertMhToMay(sr.teamName),
-          userTeam: convertMhToMay(sr.userTeam)
-        }));
-        const ms = (v: any) => (v?.toMillis ? v.toMillis() : (typeof v === 'number' ? v : Date.parse(v) || 0));
-        sanitized.sort((a: any, b: any) => ms(b.createdAt) - ms(a.createdAt));
-        setSupportRequests(sanitized);
-      }, (error) => handleFirestoreError(error, OperationType.LIST, 'supportRequests'));
-    } else {
-      const qSupport = query(collection(db, 'supportRequests'), where('userId', '==', user.uid), limit(500)); // không orderBy → không cần composite index; sắp xếp ở client
-      unsubSupport = onSnapshot(qSupport, (snapshot) => {
-        const raw = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
-        const sanitized = raw.map(sr => ({
-          ...sr,
-          teamName: convertMhToMay(sr.teamName),
-          userTeam: convertMhToMay(sr.userTeam)
-        }));
-        setSupportRequests(sanitized);
-      }, (error) => handleFirestoreError(error, OperationType.LIST, 'supportRequests'));
-    }
+    // supportRequests: dedicated early effect below — do not wait on this bundle.
 
     return () => {
       unsubProjects();
@@ -6557,11 +6497,75 @@ export default function AuthenticatedApp() {
       unsubUsers();
       unsubEfficiency();
       unsubDocProcessing();
-      unsubAcceptances();
       unsubFinalAcceptances();
-      unsubSupport();
     };
-  }, [user?.uid, userRole, isAdmin, isSuperAdmin, isMod, isAccountant, isGDDA, isGDKhoi, isGDKD, isAssistant, isTroLyKhoi, isTruongBanKd, hasPermission, canListen, rolePermissionsList, (userProfile?.assignedProjects || []).slice().sort().join(','), activeTab, gdkdScopeKey, ntKhoiScopeKey, ntBanProjectsKey, effectiveRoleKey]);
+  }, [user?.uid, userRole, isAdmin, isSuperAdmin, isMod, isAccountant, isGDDA, isGDKhoi, isGDKD, isAssistant, isTroLyKhoi, isTruongBanKd, hasPermission, canListen, rolePermissionsList, (userProfile?.assignedProjects || []).slice().sort().join(','), gdkdScopeKey, ntKhoiScopeKey, ntBanProjectsKey, effectiveRoleKey]);
+
+
+  // Start support inbox immediately after auth (do not wait for the role-scoped
+  // bundle: tearing that effect down during boot delayed the first snapshot ~6–12s
+  // and the inbox looked empty).
+  const supportScope = (isAdmin || isMod || isAccountant) ? 'all' : (user?.uid ? 'mine' : 'none');
+  useEffect(() => {
+    if (!user || supportScope === 'none') {
+      setSupportRequests([]);
+      setSupportLoaded(supportScope === 'none');
+      return;
+    }
+    setSupportLoaded(false);
+    const sanitize = (snapshot: any) => snapshot.docs.map((d: any) => {
+      const sr = { id: d.id, ...d.data() as any };
+      return { ...sr, teamName: convertMhToMay(sr.teamName), userTeam: convertMhToMay(sr.userTeam) };
+    });
+    const unsub = supportScope === 'all'
+      ? onSnapshot(query(collection(db, 'supportRequests'), orderBy('createdAt', 'desc'), limit(1000)), (snapshot) => {
+          const sanitized = sanitize(snapshot);
+          const ms = (v: any) => (v?.toMillis ? v.toMillis() : (typeof v === 'number' ? v : Date.parse(v) || 0));
+          sanitized.sort((a: any, b: any) => ms(b.createdAt) - ms(a.createdAt));
+          setSupportRequests(sanitized);
+          setSupportLoaded(true);
+        }, (error) => { handleFirestoreError(error, OperationType.LIST, 'supportRequests'); setSupportLoaded(true); })
+      : onSnapshot(query(collection(db, 'supportRequests'), where('userId', '==', user.uid), limit(500)), (snapshot) => {
+          setSupportRequests(sanitize(snapshot));
+          setSupportLoaded(true);
+        }, (error) => { handleFirestoreError(error, OperationType.LIST, 'supportRequests'); setSupportLoaded(true); });
+    return () => unsub();
+  }, [user?.uid, supportScope]);
+
+  // Tab-gated acceptances listener in its own effect: switching menus must not
+  // tear down projects/users/logs/support/efficiency (that froze the UI and
+  // could drop in-flight snapshots). Mode is memoized so home↔NT does not resubscribe.
+  const acceptanceListenMode = useMemo((): 'full' | 'self' | 'none' => {
+    const screenNeeds = ['home', 'team-mgmt', 'report-nt', 'nt-report', 'admin', 'block-mgmt', 'bankd-mgmt', 'history'].includes(activeTab);
+    if (screenNeeds && (hasPermission('report_nt.view') || hasPermission('home.view'))) return 'full';
+    if ((activeTab === 'team-mgmt' || activeTab === 'team-register' || activeTab === 'team-weekly') && user?.uid) return 'self';
+    return 'none';
+  }, [activeTab, hasPermission, user?.uid]);
+
+  useEffect(() => {
+    if (!user) return;
+    let unsubAcceptances = () => {};
+    if (acceptanceListenMode === 'full') {
+      const qAcceptances = query(collection(db, 'acceptances'), orderBy('month', 'desc'));
+      unsubAcceptances = ntScopedListen('acceptances', qAcceptances, 'implementerUid', (snapshot) => {
+        const raw = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() as any }));
+        const sanitized = raw.map(a => ({
+          ...a,
+          teamName: convertMhToMay(a.teamName),
+          teamCode: convertMhToMay(a.teamCode)
+        }));
+        setAcceptances(sanitized);
+      }, (error) => handleFirestoreError(error, OperationType.LIST, 'acceptances'));
+    } else if (acceptanceListenMode === 'self' && user?.uid) {
+      // Không có quyền NT cũ: chỉ bản ghi mình phụ trách (rules cho phép theo implementerUid).
+      unsubAcceptances = onSnapshot(query(collection(db, 'acceptances'), where('implementerUid', '==', user.uid)), (snapshot) => {
+        setAcceptances(snapshot.docs.map(d => ({ id: d.id, ...d.data() as any })));
+      }, () => setAcceptances([]));
+    } else {
+      setAcceptances([]);
+    }
+    return () => { unsubAcceptances(); };
+  }, [user?.uid, acceptanceListenMode, ntKhoiScopeKey, ntBanProjectsKey, effectiveRoleKey]);
 
   useEffect(() => {
     if (!user) return;
@@ -13521,28 +13525,32 @@ export default function AuthenticatedApp() {
       {isQuotaExceeded && (
         <div className="max-w-[1600px] mx-auto px-4 pt-4">
           {/* Main Notice */}
-          <div className="bg-amber-500/10 border-2 border-amber-500/20 text-[var(--mh-text)] p-5 rounded-[2rem] shadow-lg shadow-amber-500/5 transition-all duration-300">
+          <div className="bg-red-500/10 border-2 border-red-500/30 text-[var(--mh-text)] p-5 rounded-[2rem] shadow-lg shadow-red-500/5 transition-all duration-300">
             <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
               <div className="flex items-start gap-3">
-                <span className="p-3 bg-amber-500 text-white rounded-2xl shrink-0">
+                <span className="p-3 bg-red-600 text-white rounded-2xl shrink-0">
                   <AlertTriangle className="w-5 h-5 sm:w-6 sm:h-6" />
                 </span>
                 <div className="space-y-1 font-sans">
-                  <h4 className="text-sm font-black uppercase tracking-wider text-amber-900 flex items-center gap-2">
-                    Chế độ Offline/Demo đã tự động kích hoạt
+                  <h4 className="text-sm font-black uppercase tracking-wider text-red-800 flex items-center gap-2">
+                    Không kết nối được máy chủ — thao tác chưa được ghi nhận
                   </h4>
                   <p className="text-xs font-semibold leading-relaxed text-[var(--mh-text-2)]">
-                    Cơ sở dữ liệu đám mây Google Firebase của bạn đã vượt quá hạn ngạch đọc miễn phí hàng ngày (<span className="font-mono text-[11px] bg-amber-100 px-1 py-0.5 rounded text-amber-950 font-bold">Free daily read units quota exceeded</span>). Để đảm bảo hệ thống thử nghiệm luôn hoạt động trơn tru 100%, ứng dụng đã chuyển hướng sang cơ sở dữ liệu dự phòng cục bộ (Local Storage).
+                    Ứng dụng không ghi dữ liệu tạm trên trình duyệt (tránh tình trạng bấm Lưu thấy thành công nhưng sau khi tải lại thì mất). Mọi thêm/sửa/xóa lúc này sẽ báo lỗi cho đến khi kết nối máy chủ trở lại.
                   </p>
                   <p className="text-[10px] font-bold text-[var(--mh-text-2)]">
-                    Mọi thao tác CRUD (Thêm, Sửa, Xóa) sẽ được lưu trữ và đồng bộ cục bộ ngay trên trình duyệt của bạn mà không lo gián đoạn công việc!
+                    Hãy tải lại trang và thử lại. Nếu vẫn lỗi, kiểm tra mạng rồi liên hệ hỗ trợ.
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0 self-center lg:self-auto">
-                <Badge className="bg-amber-600 hover:bg-amber-700 text-white border-none shadow-md py-2 px-3 rounded-xl font-bold font-mono tracking-wider">
-                  LOCAL FALLBACK ACTIVE
-                </Badge>
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className="bg-red-600 hover:bg-red-700 text-white border-none shadow-md py-2 px-3 rounded-xl font-bold tracking-wider text-xs"
+                >
+                  Tải lại trang
+                </button>
               </div>
             </div>
           </div>
@@ -21692,6 +21700,7 @@ export default function AuthenticatedApp() {
                 user={user} 
                 userProfile={userProfile}
                 supportRequests={supportRequests}
+                supportLoaded={supportLoaded}
                 handleFirestoreError={handleFirestoreError}
               />
             )}
@@ -24453,7 +24462,7 @@ const DocDetailDialog = ({
  * Allows users to submit issues and admins to reply.
  */
 const SupportManager = React.memo(({ 
-  isAdmin, isMod, isAccountant, user, userProfile, supportRequests, handleFirestoreError 
+  isAdmin, isMod, isAccountant, user, userProfile, supportRequests, supportLoaded, handleFirestoreError 
 }: any) => {
   const [isAddingRequest, setIsAddingRequest] = useState(false);
   const [requestTitle, setRequestTitle] = useState('');
@@ -24563,7 +24572,17 @@ const SupportManager = React.memo(({
       </div>
 
       <div className="grid grid-cols-1 gap-6">
-        {supportRequests.length === 0 ? (
+        {!supportLoaded ? (
+          <Card className="border-dashed border-2 border-[var(--mh-border)] bg-[var(--mh-surface-2)]/50 rounded-[32px]">
+            <CardContent className="flex flex-col items-center justify-center py-20 text-center space-y-4">
+              <div className="w-12 h-12 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" aria-hidden />
+              <div className="space-y-1">
+                <p className="text-[var(--mh-text-3)] font-black uppercase tracking-widest text-xs">Đang tải…</p>
+                <p className="text-[var(--mh-text-3)] text-sm font-medium">Đang lấy danh sách yêu cầu hỗ trợ</p>
+              </div>
+            </CardContent>
+          </Card>
+        ) : supportRequests.length === 0 ? (
           <Card className="border-dashed border-2 border-[var(--mh-border)] bg-[var(--mh-surface-2)]/50 rounded-[32px]">
             <CardContent className="flex flex-col items-center justify-center py-20 text-center space-y-4">
               <div className="w-20 h-20 bg-[var(--mh-surface)] rounded-3xl shadow-xl flex items-center justify-center rotate-3">

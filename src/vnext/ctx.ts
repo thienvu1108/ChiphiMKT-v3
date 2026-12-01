@@ -90,22 +90,34 @@ export const isKhoiMgr = (c: VCtx) => c.role === 'gd_khoi' || c.role === 'tro_ly
 /** Listener theo từng Khối (blockId ==) + dòng của chính mình, gộp lại. */
 /** GĐKD (fix/gdkd-scope): rules chỉ cho đọc Phòng mình → mỗi Phòng một listener teamId ==. */
 export const isGdkdOnly = (c: VCtx) => c.role === 'gdkd';
-function scopedByTeam(c: VCtx, base: any, emit: (rows: any[]) => void, onErr: (m: string) => void) {
+function scopedByTeam(c: VCtx, base: any, emit: (rows: any[]) => void, onErr: (m: string) => void, onReady?: () => void) {
   const tids = gdkdTeams(c);
-  if (!tids.length) { emit([]); return () => {}; }
+  if (!tids.length) { emit([]); onReady?.(); return () => {}; }
   const parts: Record<string, any[]> = {};
-  const push = () => emit(Object.values(parts).flat());
+  const seen = new Set<string>();
+  let ready = false;
+  const push = () => {
+    emit(Object.values(parts).flat());
+    if (!ready && seen.size >= tids.length) { ready = true; onReady?.(); }
+  };
   const unsubs = tids.map((t) => onSnapshot(query(base, where('teamId', '==', t)),
-    (snap: any) => { parts[t] = snap.docs.map((d: any) => ({ id: d.id, ...(normalizeLegacyFieldValues(d.data()) as any) })); push(); },
-    (e: any) => { parts[t] = []; push(); onErr(e.message); }));
+    (snap: any) => { seen.add(t); parts[t] = snap.docs.map((d: any) => ({ id: d.id, ...(normalizeLegacyFieldValues(d.data()) as any) })); push(); },
+    (e: any) => { seen.add(t); parts[t] = []; push(); onErr(e.message); }));
   return () => unsubs.forEach((u) => u());
 }
-function scopedByBlock(c: VCtx, base: any, emit: (rows: any[]) => void, onErr: (m: string) => void) {
+function scopedByBlock(c: VCtx, base: any, emit: (rows: any[]) => void, onErr: (m: string) => void, onReady?: () => void) {
   const parts: Record<string, any[]> = {};
-  const push = () => { const m = new Map<string, any>(); Object.values(parts).flat().forEach((r) => m.set(r.id, r)); emit([...m.values()]); };
+  const seen = new Set<string>();
+  let ready = false;
   const ownerField = base.id === NS_COLLECTION ? 'ownerUid' : 'uid';
   const qs = [...c.myBlockIds.map((b) => ['b:' + b, query(base, where('blockId', '==', b))] as const), ...gdkdTeams(c).map((t) => ['t:' + t, query(base, where('teamId', '==', t))] as const), ['me', query(base, where(ownerField, '==', c.uid))] as const];
-  const unsubs = qs.map(([k, q]) => onSnapshot(q, (s: any) => { parts[k] = s.docs.map((d: any) => ({ id: d.id, ...(normalizeLegacyFieldValues(d.data()) as any) })); push(); }, (e: any) => { parts[k] = []; push(); onErr(e.message); }));
+  const push = () => {
+    const m = new Map<string, any>();
+    Object.values(parts).flat().forEach((r) => m.set(r.id, r));
+    emit([...m.values()]);
+    if (!ready && seen.size >= qs.length) { ready = true; onReady?.(); }
+  };
+  const unsubs = qs.map(([k, q]) => onSnapshot(q, (s: any) => { seen.add(k); parts[k] = s.docs.map((d: any) => ({ id: d.id, ...(normalizeLegacyFieldValues(d.data()) as any) })); push(); }, (e: any) => { seen.add(k); parts[k] = []; push(); onErr(e.message); }));
   return () => unsubs.forEach((u) => u());
 }
 
@@ -113,49 +125,64 @@ function scopedByBlock(c: VCtx, base: any, emit: (rows: any[]) => void, onErr: (
 export function useNsLines(c: VCtx, periods: string[], scope: 'mine' | 'all') {
   const [lines, setLines] = useState<NsLine[]>([]);
   const [err, setErr] = useState<string>('');
+  const [loaded, setLoaded] = useState(false);
   const key = periods.join(',') + scope + c.uid;
   useEffect(() => {
-    if (!periods.length) return;
+    setLoaded(false);
+    setLines([]);
+    setErr('');
+    if (!periods.length) { setLoaded(true); return; }
+    const ready = () => setLoaded(true);
     const base = collection(c.db, NS_COLLECTION);
     // GĐK / Trợ lý Khối: chỉ đọc dòng thuộc Khối mình (rules chặn phần còn lại) → mỗi Khối một listener blockId ==.
-    if (scope === 'all' && isKhoiMgr(c)) return scopedByBlock(c, base, (rows) => setLines(rows.filter((l) => periods.includes(l.period))), setErr);
-    if (scope === 'all' && isGdkdOnly(c)) return scopedByTeam(c, base, (rows) => setLines(rows.filter((l) => periods.includes(l.period))), setErr);
+    if (scope === 'all' && isKhoiMgr(c)) return scopedByBlock(c, base, (rows) => setLines(rows.filter((l) => periods.includes(l.period))), setErr, ready);
+    if (scope === 'all' && isGdkdOnly(c)) return scopedByTeam(c, base, (rows) => setLines(rows.filter((l) => periods.includes(l.period))), setErr, ready);
     const q = scope === 'mine'
       ? query(base, where('ownerUid', '==', c.uid))
       : query(base, where('period', 'in', periods.slice(0, 10)));
-    return onSnapshot(q, (s) => setLines(s.docs.map((d) => ({ id: d.id, ...(normalizeLegacyFieldValues(d.data()) as any) })).filter((l) => periods.includes(l.period))), (e) => setErr(e.message));
+    return onSnapshot(q, (s) => { setLines(s.docs.map((d) => ({ id: d.id, ...(normalizeLegacyFieldValues(d.data()) as any) })).filter((l) => periods.includes(l.period))); ready(); }, (e) => { setErr(e.message); ready(); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, c.myBlockIds.join(','), c.role === 'gdkd' ? gdkdTeams(c).join(',') : '']);
-  return { lines, err };
+  return { lines, err, loaded };
 }
 
 /** blockIds (Báo cáo Khối): chỉ tải báo cáo nộp cho các Khối đó (where blockId ==), không tải toàn hệ thống. */
 export function useWeekly(c: VCtx, period: string, scope: 'mine' | 'all', blockIds?: string[]) {
   const [reports, setReports] = useState<WeeklyReport[]>([]);
   const [err, setErr] = useState('');
+  const [loaded, setLoaded] = useState(false);
   const bkey = blockIds ? blockIds.join(',') : '';
   useEffect(() => {
-    if (!period) return;
+    setLoaded(false);
+    setReports([]);
+    setErr('');
+    if (!period) { setLoaded(true); return; }
+    const ready = () => setLoaded(true);
     const base = collection(c.db, WEEKLY_COLLECTION);
-    if (scope === 'all' && isGdkdOnly(c)) return scopedByTeam(c, base, (rows) => setReports(rows.filter((r: any) => !r.deleted && r.period === period && (!blockIds || blockIds.includes(r.blockId)))), setErr);
+    if (scope === 'all' && isGdkdOnly(c)) return scopedByTeam(c, base, (rows) => setReports(rows.filter((r: any) => !r.deleted && r.period === period && (!blockIds || blockIds.includes(r.blockId)))), setErr, ready);
     if (scope === 'all' && blockIds) {
       const inB = new Set(blockIds);
       const ids = isKhoiMgr(c) ? blockIds.filter((b) => c.myBlockIds.includes(b)) : blockIds;
       const parts: Record<string, WeeklyReport[]> = {};
-      const push = () => setReports(Object.values(parts).flat().filter((r) => !(r as any).deleted && r.period === period && !!r.blockId && inB.has(r.blockId)));
-      if (!ids.length) { setReports([]); return; }
+      const seen = new Set<string>();
+      let readyOnce = false;
+      const push = () => {
+        setReports(Object.values(parts).flat().filter((r) => !(r as any).deleted && r.period === period && !!r.blockId && inB.has(r.blockId)));
+        if (!readyOnce && seen.size >= ids.length) { readyOnce = true; ready(); }
+      };
+      if (!ids.length) { setReports([]); ready(); return; }
       const unsubs = ids.map((b) => onSnapshot(query(base, where('blockId', '==', b), where('period', '==', period)),
-        (s) => { parts[b] = s.docs.map((d) => ({ id: d.id, ...(normalizeLegacyFieldValues(d.data()) as any) })); push(); },
-        (e) => { parts[b] = []; push(); setErr(e.message); }));
+        (s) => { seen.add(b); parts[b] = s.docs.map((d) => ({ id: d.id, ...(normalizeLegacyFieldValues(d.data()) as any) })); push(); },
+        (e) => { seen.add(b); parts[b] = []; push(); setErr(e.message); }));
       return () => unsubs.forEach((u) => u());
     }
-    if (scope === 'all' && isKhoiMgr(c)) return scopedByBlock(c, base, (rows) => setReports(rows.filter((r: any) => !r.deleted && r.period === period)), setErr);
+    if (scope === 'all' && isKhoiMgr(c)) return scopedByBlock(c, base, (rows) => setReports(rows.filter((r: any) => !r.deleted && r.period === period)), setErr, ready);
     const q = scope === 'mine' ? query(base, where('uid', '==', c.uid)) : query(base, where('period', '==', period));
-    return onSnapshot(q, (s) => setReports(s.docs.map((d) => ({ id: d.id, ...(normalizeLegacyFieldValues(d.data()) as any) })).filter((r) => !(r as any).deleted && r.period === period)), (e) => setErr(e.message));
+    return onSnapshot(q, (s) => { setReports(s.docs.map((d) => ({ id: d.id, ...(normalizeLegacyFieldValues(d.data()) as any) })).filter((r) => !(r as any).deleted && r.period === period)); ready(); }, (e) => { setErr(e.message); ready(); });
     // Báo cáo Admin đã xoá (deleted=true) không tính vào số Đã nộp / tổng hợp.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [period, scope, c.uid, c.db, c.myBlockIds.join(','), bkey, c.role === 'gdkd' ? gdkdTeams(c).join(',') : '']);
-  return { reports, err };
+  return { reports, err, loaded };
 }
 
 /** Thông báo cho user (teamNotifications, đọc theo targetEmails). */

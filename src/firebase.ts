@@ -133,16 +133,13 @@ export async function testConnection() {
         return true;
       }
 
-      const isQuotaOrOffline = (error as any).code === 'resource-exhausted' || 
-                               (error as any).code === 'unavailable' ||
-                               msg.includes('quota') || 
-                               msg.includes('exhausted');
-      
-      if (isQuotaOrOffline && typeof window !== 'undefined') {
-        console.warn("Firebase Connection Test indicated Limit or Connectivity issue. Switching to Local Database fallback.");
-        (window as any).isFirestoreQuotaExceeded = true;
-        window.dispatchEvent(new CustomEvent('firestore-quota-exceeded'));
-        return true;
+      // Never flip the session into the local mock DB from a boot ping.
+      // `unavailable` is a routine mobile/network blip; treating it as "quota
+      // exceeded" used to make every later save appear successful while only
+      // writing to an in-memory demo database (data vanished after reload).
+      if ((error as any).code === 'unavailable' || msg.includes('offline') || msg.includes('unavailable')) {
+        console.warn("Firestore connection test: temporarily unavailable. Keeping server writes enabled.");
+        return false;
       }
 
       if (error.message.includes('the client is offline')) {

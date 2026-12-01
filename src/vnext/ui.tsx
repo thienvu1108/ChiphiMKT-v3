@@ -299,6 +299,15 @@ export function Empty({ children }: any) {
   return <div className="text-center text-[13px] text-[var(--mh-text-3)] py-10">{children}</div>;
 }
 
+export function LoadingBlock({ label = 'Đang tải…' }: { label?: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-2 py-12 text-[13px] text-[var(--mh-text-3)]" data-testid="vn-loading" role="status" aria-live="polite" aria-busy="true">
+      <span className="inline-block w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin" aria-hidden />
+      <span>{label}</span>
+    </div>
+  );
+}
+
 export function Pct({ pct, over }: { pct: number | null; over?: boolean }) {
   if (pct == null) return <span className="text-[var(--mh-text-3)]">—</span>;
   const w = Math.min(100, Math.max(0, pct));

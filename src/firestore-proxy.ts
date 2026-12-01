@@ -3,6 +3,7 @@ import * as firestore from 'firebase/firestore';
 import initialBlockBudgets from '@/backups/block_budgets.json';
 import initialReciprocalBudgets from '@/backups/reciprocal_budgets.json';
 import { cleanupStorageQuota } from './lib/storageCleanup';
+import { isFirebaseQuotaError, localFallbackAllowed, localFallbackWriteError } from './lib/firestoreWritePolicy';
 import {
   type MockFieldValue,
   isMockFieldValue,
@@ -35,17 +36,12 @@ function setQuotaExceeded() {
 }
 
 function isQuotaError(err: any): boolean {
-  if (!err) return false;
-  const msg = String(err.message || err).toLowerCase();
-  const code = String(err.code || '').toLowerCase();
-  // Only classify genuine Firestore resource exhaustion as quota errors.
-  // Never classify normal mobile network transitions, offline status, or transient connection delays as quota errors!
-  return (
-    code === 'resource-exhausted' ||
-    msg.includes('quota') ||
-    msg.includes('exhausted') ||
-    msg.includes('daily limit')
-  );
+  // IndexedDB / generic "unavailable" must not flip the session into a local mock DB.
+  return isFirebaseQuotaError(err);
+}
+
+function refuseLocalWrite(op: string): never {
+  throw localFallbackWriteError(op);
 }
 
 // Map collection and references path tracking
@@ -582,6 +578,7 @@ export function getDocFromServer(docRef: any) {
 
 export async function addDoc(collectionRef: any, data: any) {
   if (getQuotaExceeded()) {
+    if (!localFallbackAllowed()) refuseLocalWrite('addDoc');
     const path = getPathFromRef(collectionRef);
     const collectionName = path.split('/')[0];
     const colData = getLocalDBCollection(collectionName);
@@ -614,6 +611,7 @@ export async function addDoc(collectionRef: any, data: any) {
     }
     if (isQuotaError(err)) {
       setQuotaExceeded();
+      if (!localFallbackAllowed()) throw err;
       return addDoc(collectionRef, data);
     }
     throw err;
@@ -622,6 +620,7 @@ export async function addDoc(collectionRef: any, data: any) {
 
 export async function updateDoc(docRef: any, data: any) {
   if (getQuotaExceeded()) {
+    if (!localFallbackAllowed()) refuseLocalWrite('updateDoc');
     const path = getPathFromRef(docRef);
     const parts = path.split('/');
     const collectionName = parts[0];
@@ -648,6 +647,7 @@ export async function updateDoc(docRef: any, data: any) {
   } catch (err) {
     if (isQuotaError(err)) {
       setQuotaExceeded();
+      if (!localFallbackAllowed()) throw err;
       return updateDoc(docRef, data);
     }
     throw err;
@@ -656,6 +656,7 @@ export async function updateDoc(docRef: any, data: any) {
 
 export async function setDoc(docRef: any, data: any, options?: any) {
   if (getQuotaExceeded()) {
+    if (!localFallbackAllowed()) refuseLocalWrite('setDoc');
     const path = getPathFromRef(docRef);
     const parts = path.split('/');
     const collectionName = parts[0];
@@ -690,6 +691,7 @@ export async function setDoc(docRef: any, data: any, options?: any) {
   } catch (err) {
     if (isQuotaError(err)) {
       setQuotaExceeded();
+      if (!localFallbackAllowed()) throw err;
       return setDoc(docRef, data, options);
     }
     throw err;
@@ -698,6 +700,7 @@ export async function setDoc(docRef: any, data: any, options?: any) {
 
 export async function deleteDoc(docRef: any) {
   if (getQuotaExceeded()) {
+    if (!localFallbackAllowed()) refuseLocalWrite('deleteDoc');
     const path = getPathFromRef(docRef);
     const parts = path.split('/');
     const collectionName = parts[0];
@@ -715,6 +718,7 @@ export async function deleteDoc(docRef: any) {
   } catch (err) {
     if (isQuotaError(err)) {
       setQuotaExceeded();
+      if (!localFallbackAllowed()) throw err;
       return deleteDoc(docRef);
     }
     throw err;
@@ -785,6 +789,7 @@ export function onSnapshot(ref: any, onNext: any, onError?: any) {
 
 export function writeBatch(db: any) {
   if (getQuotaExceeded()) {
+    if (!localFallbackAllowed()) refuseLocalWrite('writeBatch');
     const operations: (() => void)[] = [];
     return {
       set: (docRef: any, data: any, options?: any) => {
@@ -868,6 +873,7 @@ export function writeBatch(db: any) {
       } catch (err) {
         if (isQuotaError(err)) {
           setQuotaExceeded();
+          if (!localFallbackAllowed()) throw err;
           console.warn("writeBatch backed off to local storage");
           const mockBatch = writeBatch(db);
           for (const op of queued) {
