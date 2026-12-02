@@ -92,18 +92,9 @@ import { exportFileName, blockCodeOf, teamCodeOf } from '../../lib/vnext/exportN
 import { getPeriodOf } from '../../lib/vnext/period';
 import { acceptanceChoicesFor, acceptanceKhoiAssignees, khoiManagerBlockId, ntScopeMonth, ntUsesBudgetProjects, projectAllowedForAcceptance, ntNoNsRegistration, ntPeriodKey } from '../../lib/vnext/ntBudgetProjects';
 
+import { INVOICE_CHANNEL_LABELS } from '../../lib/vnext/ntInvoice';
+import { ntMktExcelMoneyCols } from '../../lib/vnext/ntMktExcelCols';
 import { showNtImageUpload, showNtInvoiceUpload } from '../lib/ntUploadGate';
-
-const INVOICE_CHANNEL_LABELS = {
-  hoaDonFb: 'Facebook',
-  hoaDonZalo: 'Zalo',
-  hoaDonTiktok: 'TikTok',
-  hoaDonGoogle: 'Google Ads',
-  hoaDonDangTin: 'Đăng tin',
-  hoaDonUCall: 'UCall',
-  hoaDonNativeAds: 'Native Ads',
-  hoaDonKhac: 'Khác',
-} satisfies Record<(typeof HOA_DON_CHANNEL_FIELDS)[number], string>;
 
 export const AcceptanceManager = React.memo(({ 
   isAdmin, isSuperAdmin, isMod, isAccountant, user, userProfile,
@@ -1487,37 +1478,7 @@ export const AcceptanceManager = React.memo(({
         'GĐKD': a.gdkdName || '',
         'NGƯỜI PHỤ TRÁCH': implementerLabel(a) || '',
         'DỰ ÁN': a.projectName || '',
-        'DIGITAL - FB (Chưa VAT)': comp.dFb,
-        'DIGITAL - ZALO (Chưa VAT)': comp.dZalo,
-        'DIGITAL - TIKTOK (Chưa VAT)': comp.dTiktok,
-        'DIGITAL - KHÁC (Chưa VAT)': comp.dKhac,
-        'DIGITAL - TỔNG (Chưa VAT)': comp.dTotalChuaVat,
-        'DIGITAL CHẠY (SAU VAT)': comp.dTotalSauVat,
-        'VISA - FB (Chưa VAT)': comp.vFb,
-        'VISA - ZALO (Chưa VAT)': comp.vZalo,
-        'VISA - TIKTOK (Chưa VAT)': comp.vTiktok,
-        'VISA - ĐĂNG TIN (Chưa VAT)': comp.vDangTin,
-        'VISA - TỔNG (Chưa VAT)': comp.vTotalChuaVat,
-        'THẺ VISA CÔNG TY (SAU VAT)': comp.vTotalSauVat,
-        'ĐĂNG TIN CÔNG TY (Chưa VAT)': comp.dtCtyChuaVat,
-        'ĐĂNG TIN CÔNG TY (SAU VAT 8%)': comp.dtCtySauVat,
-        'CÁ NHÂN - FB': comp.cnFb,
-        'CÁ NHÂN - ĐĂNG TIN': comp.cnDangTin,
-        'CÁ NHÂN - ZALO': comp.cnZalo,
-        'CÁ NHÂN - GOOGLE': comp.cnGoogle,
-        'CÁ NHÂN - TIKTOK': comp.cnTiktok,
-        'CÁ NHÂN - NATIVE ADS': comp.cnNativeAds,
-        'CÁ NHÂN - UCALL': comp.cnUCall,
-        'TIỀN TRÊN HÓA ĐƠN': comp.hoaDonTien,
-        ...Object.fromEntries(HOA_DON_CHANNEL_FIELDS.map(
-          (field) => [`HĐ - ${INVOICE_CHANNEL_LABELS[field].toLocaleUpperCase('vi-VN')}`, comp[field]],
-        )),
-        'TIỀN HÓA ĐƠN NỢ': comp.hoaDonNo,
-        'CÁ NHÂN - TỔNG': comp.cnTotal,
-        'CÁ NHÂN NẠP TIỀN QUA CÔNG TY': comp.cnNapTienCty,
-        'TỔNG CHƯA VAT': preVatOf(comp),
-        'VAT': comp.grandTotal - preVatOf(comp),
-        'TỔNG CỘNG': comp.grandTotal,
+        ...ntMktExcelMoneyCols(comp),
         'SỐ LEAD': comp.cnNopTien,
         'TRẠNG THÁI': a.status || 'Đã nghiệm thu',
         'GHI CHÚ': a.notes || '',
