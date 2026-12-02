@@ -7,6 +7,17 @@ export const HOA_DON_CHANNEL_FIELDS = [
 
 type InvoiceChannelField = (typeof HOA_DON_CHANNEL_FIELDS)[number];
 
+export const INVOICE_CHANNEL_LABELS = {
+  hoaDonFb: 'Facebook',
+  hoaDonZalo: 'Zalo',
+  hoaDonTiktok: 'TikTok',
+  hoaDonGoogle: 'Google Ads',
+  hoaDonDangTin: 'Đăng tin',
+  hoaDonUCall: 'UCall',
+  hoaDonNativeAds: 'Native Ads',
+  hoaDonKhac: 'Khác',
+} satisfies Record<InvoiceChannelField, string>;
+
 type InvoiceRow = Partial<Record<InvoiceChannelField, unknown>> & {
   hoaDonTien?: unknown;
   hoaDonLines?: readonly { amount?: unknown }[] | null;
