@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { ntReportExcelRows } from '../lib/vnext/ntReportExcel';
 import { buildReport, cpl } from '../lib/vnext/ntReport';
 import { ntMktExcelMoneyCols, NT_MKT_EXCEL_MONEY_HEADERS } from '../lib/vnext/ntMktExcelCols';
-import { getRowComputed } from '../src/components/acceptance/acceptanceUtils';
+import { getRowComputed, getSortValue } from '../src/components/acceptance/acceptanceUtils';
 import { invoiceTotal } from '../lib/vnext/ntInvoice';
 
 const f = { team: (r: any) => r.teamName || '', project: (r: any) => r.projectName || '', code: (r: any) => String(r.id).slice(-6) };
@@ -68,5 +68,40 @@ describe('ntReportExcelRows', () => {
     const sumFb = rows.slice(0, -1).reduce((s, r) => s + (r['CÁ NHÂN - FB'] as number), 0);
     expect(t['CÁ NHÂN - FB']).toBe(sumFb);
     expect(t['TIỀN TRÊN HÓA ĐƠN']).toBe(700_000);
+  });
+  it('MC-14: CÁ NHÂN - KHÁC ngay sau UCALL, 37 cột tiền', () => {
+    expect(NT_MKT_EXCEL_MONEY_HEADERS.length).toBe(37);
+    const i = NT_MKT_EXCEL_MONEY_HEADERS.indexOf('CÁ NHÂN - UCALL');
+    expect(NT_MKT_EXCEL_MONEY_HEADERS[i + 1]).toBe('CÁ NHÂN - KHÁC');
+    const k = { ...base, id: 'r7', caNhanFb: 300_000, caNhanKhac: 700_000 };
+    const r = ntReportExcelRows([k], f)[0];
+    expect(r['CÁ NHÂN - KHÁC']).toBe(700_000);
+    const cols = Object.keys(r);
+    expect(cols[cols.indexOf('CÁ NHÂN - UCALL') + 1]).toBe('CÁ NHÂN - KHÁC');
+  });
+  it('MC-14: Σ 8 cột cá nhân = CÁ NHÂN - TỔNG và tổng gồm Khác', () => {
+    const k = { ...base, id: 'r7', caNhanFb: 300_000, caNhanDangTin: 1, caNhanZalo: 2, caNhanGoogle: 3, caNhanTiktok: 4, caNhanNativeAds: 5, caNhanUCall: 6, caNhanKhac: 700_000 };
+    const r = ntReportExcelRows([k], f)[0];
+    const sum = ['FB', 'ĐĂNG TIN', 'ZALO', 'GOOGLE', 'TIKTOK', 'NATIVE ADS', 'UCALL', 'KHÁC'].reduce((s, n) => s + (r['CÁ NHÂN - ' + n] as number), 0);
+    expect(sum).toBe(r['CÁ NHÂN - TỔNG']); expect(sum).toBe(1_000_021);
+    expect(r['TỔNG CHƯA VAT']).toBe(1_000_021); expect(r['TỔNG CỘNG']).toBe(1_000_021);
+  });
+  it('MC-14: bản trước T11 → CÁ NHÂN - KHÁC = 0 (cột vẫn có)', () => {
+    const r = ntReportExcelRows([personal], f)[0];
+    expect('CÁ NHÂN - KHÁC' in r).toBe(true); expect(r['CÁ NHÂN - KHÁC']).toBe(0);
+  });
+  it('MC-14: dòng TỔNG cộng cột KHÁC và khớp buildReport', () => {
+    const a = { ...base, id: 'r7', caNhanFb: 300_000, caNhanKhac: 700_000, caNhanNopTien: 3 };
+    const b = { ...base, id: 'r8', caNhanKhac: 200_000, caNhanNopTien: 2 };
+    const rep = buildReport([a, b, personal], {}, []);
+    const rows = ntReportExcelRows(rep.records, f);
+    const t = rows[rows.length - 1];
+    expect(t['CÁ NHÂN - KHÁC']).toBe(900_000);
+    expect(t['TỔNG CHƯA VAT']).toBe(rep.total.cost); expect(t['VAT']).toBe(rep.total.vat);
+    expect(t['TỔNG CỘNG']).toBe(rep.total.withVat); expect(t['LEAD']).toBe(rep.total.leads);
+  });
+  it('MC-14: getSortValue caNhanKhac / hoaDonFb với giá trị công thức', () => {
+    expect(getSortValue({ ...base, caNhanKhac: '500000 + 200000' }, 'caNhanKhac')).toBe(700_000);
+    expect(getSortValue({ ...base, hoaDonFb: '400000+300000' }, 'hoaDonFb')).toBe(700_000);
   });
 });

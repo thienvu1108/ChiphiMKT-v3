@@ -303,6 +303,7 @@ export const getSortValue = (item: any, key: string, teams: any[] = [], blocks: 
     case 'caNhanTiktok': return comp.cnTiktok;
     case 'caNhanNativeAds': return comp.cnNativeAds;
     case 'caNhanUCall': return comp.cnUCall;
+    case 'caNhanKhac': return comp.cnKhac;
     case 'caNhanTotal': return comp.cnTotal;
 
     // Cột: Cá Nhân nạp tiền qua công ty
@@ -315,6 +316,11 @@ export const getSortValue = (item: any, key: string, teams: any[] = [], blocks: 
     case 'grandTotal': return comp.grandTotal;
     case 'hoaDonTien': return comp.hoaDonTien;
     case 'hoaDonNo': return comp.hoaDonNo;
+    case 'hoaDonTong': return comp.hoaDonTong;
+    case 'chenhLechHD': return comp.chenhLechHD;
+    case 'hoaDonFb': case 'hoaDonZalo': case 'hoaDonTiktok': case 'hoaDonGoogle':
+    case 'hoaDonDangTin': case 'hoaDonUCall': case 'hoaDonNativeAds': case 'hoaDonKhac':
+      return comp[key];
     case 'caNhanNopTien': return comp.cnNopTien;
     default: return item[key] !== undefined ? item[key] : '';
   }
