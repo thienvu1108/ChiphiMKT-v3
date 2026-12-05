@@ -25,9 +25,10 @@ export function defaultPeriod(_settings?: any) {
   return p < VNEXT_PERIOD_CUTOVER ? VNEXT_PERIOD_CUTOVER : p;
 }
 
-export function PeriodPicker({ value, onChange, db }: any) {
+/** keep: giữ kỳ đã đặt sẵn (vd từ popup Nhắc nộp Báo cáo tuần), không tự nhảy sang kỳ đang mở ĐK. */
+export function PeriodPicker({ value, onChange, db, keep }: any) {
   const locks = useLocks(db);
-  const touched = useRef(false);
+  const touched = useRef(!!keep);
   const openList = locksLoaded() ? openCreatePeriods() : [];
   const open = new Set(openList);
   // Lịch MỞ tải xong sau lần render đầu → nếu người dùng chưa tự chọn, nhảy tới kỳ đang mở đăng ký mới.

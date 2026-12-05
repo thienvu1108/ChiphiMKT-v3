@@ -6,14 +6,16 @@ import { X } from 'lucide-react';
 
 const SEEN_KEY = 'vn-mkt-popup-v1';
 
-export const MktAnnouncementPopup: React.FC<{ onDetail: () => void }> = ({ onDetail }) => {
+/** hold=true: chưa mở & chưa đánh dấu đã xem (chờ popup Nhắc nộp Báo cáo tuần); về false → mở như cũ (1 lần/phiên). */
+export const MktAnnouncementPopup: React.FC<{ onDetail: () => void; hold?: boolean }> = ({ onDetail, hold = false }) => {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
+    if (hold) return;
     let seen = false;
     try { seen = sessionStorage.getItem(SEEN_KEY) === '1'; } catch { /* ignore */ }
     if (!seen) setOpen(true);
-  }, []);
+  }, [hold]);
 
   const close = () => {
     setOpen(false);

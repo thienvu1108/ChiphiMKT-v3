@@ -33,6 +33,7 @@ export const VN_FEATURES: VnFeature[] = [
   // Báo cáo tuần
   { key: 'vn.reports.admin_edit', group: 'Báo cáo tuần', label: 'Admin sửa / xoá Báo cáo tuần', desc: 'Sửa số liệu hoặc xoá (ẩn) Báo cáo tuần của bất kỳ ai trong Quản lý Báo cáo / Báo cáo Khối / Phòng / Ban. Có lịch sử (ai sửa, lúc nào, giá trị cũ); báo cáo đã xoá không tính vào số đã nộp.', defaults: ['admin'] },
   { key: 'vn.weekly.submit', group: 'Báo cáo tuần', label: 'Nộp Báo cáo tuần', desc: 'Nộp/cập nhật báo cáo 4 đợt mỗi kỳ, liên kết NS. Ai đăng ký MKT (kể cả GĐ Khối / Trợ lý Khối) đều phải nộp.', defaults: [...STAFF_REG, ...KHOI] },
+  { key: 'vn.weekly.login_popup', group: 'Báo cáo tuần', label: 'Popup nhắc nộp Báo cáo tuần khi đăng nhập', desc: 'Trong ngày mở nộp của đợt, người có đăng ký MKT chưa nộp đủ thấy popup nhắc và nút đi thẳng tới Báo cáo tuần.', defaults: [...STAFF_REG, ...KHOI] },
   { key: 'vn.team_nt.view', group: 'Báo cáo Phòng / Khối / Ban', label: 'Tab Nghiệm thu MKT (Quản lý Phòng KD)', desc: 'Xem (chỉ đọc) Nghiệm thu MKT của Phòng theo kỳ; NVKD chỉ thấy bản ghi của mình.', defaults: ['admin', 'mod', 'accountant', ...KHOI, 'gdkd', 'user'] },
   // Báo cáo tổng hợp
   { key: 'vn.report.phong.view', group: 'Báo cáo Phòng / Khối / Ban', label: 'Xem Báo cáo Phòng', desc: 'Tình hình nộp và chi phí theo user của Phòng.', defaults: ['gdkd', ...KHOI, ...MGMT] },

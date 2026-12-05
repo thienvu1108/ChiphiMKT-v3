@@ -14,6 +14,7 @@ import { KycCells, useKycMap } from './KycViews';
 import { canSeeOthersKyc } from '../../lib/vnext/kyc';
 import { Wallet, PiggyBank, FileText, BarChart3, Users, UserCheck, FileCheck } from 'lucide-react';
 import { PeriodPicker, defaultPeriod } from './PeriodPicker';
+import { takeWeeklyTarget } from '../../lib/vnext/weeklyReminder';
 import { MyRegistration, TeamBudget } from './budgetViews';
 import { WeeklyForm, RollupView } from './weeklyViews';
 import { vnTime } from './ui';
@@ -44,7 +45,10 @@ export default function TeamPage({ c, navReq }: { c: VCtx; navReq?: { tab: strin
   }, [teamChoices.map((t) => t.id).join(','), c.teamId]);
   const pickTeam = (id: string) => { setTeamId(id); persistTeamFilter(id); };
   const tid = teamChoices.some((t) => t.id === teamId) ? teamId : (teamChoices.length ? resolveTeamFilter(teamChoices, readStoredTeamFilter(), c.teamId || '') : '');
-  const [period, setPeriod] = useState(defaultPeriod(c.settings));
+  // Gợi ý kỳ/đợt từ popup «Nhắc nộp Báo cáo tuần» (ngày 21 → Đợt 4 kỳ trước).
+  const [wkHint, setWkHint] = useState(() => takeWeeklyTarget());
+  const [period, setPeriod] = useState(() => wkHint?.period || defaultPeriod(c.settings));
+  useEffect(() => { if (!navReq?.n) return; const t = takeWeeklyTarget(); if (t) { setWkHint(t); setPeriod(t.period); } }, [navReq?.n]);
   const isGdkdHere = myGdkd.includes(tid);
   const canManage = all || isGdkdHere;
   const isRegistrant = canRegisterUserNs(c.role, myGdkd) && !!tid && (tid === c.teamId || (!c.teamId && myGdkd.includes(tid)));
@@ -93,7 +97,7 @@ export default function TeamPage({ c, navReq }: { c: VCtx; navReq?: { tab: strin
       <div className="flex flex-wrap gap-2 items-end">
         {teamChoices.length > 1 ? <Field label="Phòng"><SearchSelect value={tid} onChange={pickTeam} options={teamChoices.map((t) => ({ value: t.id, label: `${t.name}${isTeamActive(t) ? '' : ' (Ngừng hoạt động)'}${pendingByTeam[t.id] ? ` (${pendingByTeam[t.id]} chờ duyệt)` : ''}` }))} /></Field>
           : <div className="text-[13px]"><div className="text-[11px] text-[var(--mh-text-2)]">Phòng</div><b>{tid ? teamName(c, tid) : 'Chưa có Phòng'}</b></div>}
-        <Field label="Kỳ"><PeriodPicker value={period} onChange={setPeriod} settings={c.settings} db={c.db} /></Field>
+        <Field label="Kỳ"><PeriodPicker value={period} onChange={setPeriod} settings={c.settings} db={c.db} keep={!!wkHint} /></Field>
         {tid && <div className="text-[12px] text-[var(--mh-text-2)] pb-2">Khối: <b>{blockName(c, blockOfTeam(c, tid))}</b></div>}
       </div>
       <SectionTabs items={tabs} value={curTab} onChange={setTab} ariaLabel="Các mục Quản lý Phòng KD" title="Mục Quản lý Phòng KD" className="md:top-[64px]" />
@@ -101,7 +105,7 @@ export default function TeamPage({ c, navReq }: { c: VCtx; navReq?: { tab: strin
         <>
           {curTab === 'register' && <MyRegistration c={c} period={period} lines={lines} linesLoaded={linesLoaded} />}
           {curTab === 'budget' && <TeamBudget c={c} teamId={tid} period={period} lines={lines} linesLoaded={linesLoaded} readOnly={!(isAdm(c) || isGdkdHere)} />}
-          {curTab === 'weekly' && <WeeklyForm c={c} period={period} lines={lines} linesLoaded={linesLoaded} />}
+          {curTab === 'weekly' && <React.Fragment key={wkHint ? `${wkHint.period}_${wkHint.dot}` : 'w'}><WeeklyForm c={c} period={period} lines={lines} linesLoaded={linesLoaded} initialDot={wkHint && wkHint.period === period ? wkHint.dot : undefined} /></React.Fragment>}
           {curTab === 'approvals' && <ApprovalsPanel c={c} filter={(r) => r.teamId === tid} />}
           {curTab === 'team-report' && <RollupView c={c} period={period} lines={lines} linesLoaded={linesLoaded} scope={{ teamIds: [tid] }} title={`Báo cáo Phòng ${teamName(c, tid)}`} levels={['user']} />}
           {curTab === 'members' && <Members c={c} teamId={tid} />}
