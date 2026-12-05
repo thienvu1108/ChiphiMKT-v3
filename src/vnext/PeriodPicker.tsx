@@ -29,6 +29,7 @@ export function defaultPeriod(_settings?: any) {
 export function PeriodPicker({ value, onChange, db, keep }: any) {
   const locks = useLocks(db);
   const touched = useRef(!!keep);
+  if (keep) touched.current = true;
   const openList = locksLoaded() ? openCreatePeriods() : [];
   const open = new Set(openList);
   // Lịch MỞ tải xong sau lần render đầu → nếu người dùng chưa tự chọn, nhảy tới kỳ đang mở đăng ký mới.
