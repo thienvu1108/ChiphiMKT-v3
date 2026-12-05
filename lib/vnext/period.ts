@@ -78,13 +78,13 @@ export function daysInMonth(y: number, m: number) {
 /**
  * 4 đợt báo cáo trong kỳ (21/(M−1)–20/M):
  *   1: 21–27/(M−1) · 2: 28/(M−1)–3/M · 3: 4–11/M · 4: 12–19/M
- * (Đợt 3 Phong viết «3/11–11/11» chồng đợt 2; giả định 4–11 để khớp biên hiện tại + mở cửa sổ ngày 11.)
+ * (Đợt 3 Phong viết «3/11–11/11» chồng đợt 2; giả định 4–11 để khớp biên hiện tại. Cửa sổ NỘP của mỗi đợt xem DOT_REPORT_OPEN_SPAN.)
  */
 export type Ymd = { y: number; m: number; d: number };
 export type Dot = { n: number; from: Ymd; to: Ymd; label: string };
 
-/** Số ngày lịch MỞ nộp/sửa báo cáo, tính từ ngày `to` của đợt (gồm cả `to`). Đợt 3 chỉ mở 1 ngày; đợt 4 mở 3 ngày (19–21/M). */
-export const DOT_REPORT_OPEN_SPAN: readonly [number, number, number, number] = [2, 2, 1, 3];
+/** Số ngày lịch MỞ nộp/sửa báo cáo, tính từ ngày `to` của đợt (gồm cả `to`). Mọi đợt mở 3 ngày lịch liên tiếp: 27–29/(M−1) (tháng 2 năm thường: 27/02, 28/02, 01/03), 3–5/M, 11–13/M, 19–21/M. */
+export const DOT_REPORT_OPEN_SPAN: readonly [number, number, number, number] = [3, 3, 3, 3];
 
 export function addCalendarDays(base: Ymd, k: number): Ymd {
   // UTC noon tránh lệch DST; lịch VN không DST nên ổn.

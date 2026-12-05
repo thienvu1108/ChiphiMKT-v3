@@ -215,11 +215,13 @@ import { needsOnboarding, kycRequired } from '../lib/vnext/onboarding';
 const VN_LEGACY_ONBOARDING = false;
 import { VN_FEATURE_KEYS, editablePerms, effectiveVnPerms, vnDefaultPerms, vnPermissionGroups } from '../lib/vnext/featureRegistry';
 import { getPeriodOf as vnGetPeriodOf, now as vnNow } from '../lib/vnext/period';
+import { reminderTargets, navActionFor } from '../lib/vnext/weeklyReminder';
 import { openNsPeriods, activeLock as vnActiveLock, pastLocked as vnPastLocked, type Locks as VnLocks } from '../lib/vnext/platform';
 import { useLocks as useVnLocks } from './vnext/locks';
 const VnTeamPage = lazyRetry(() => import('./vnext/TeamPage'));
 const VnGuidePage = lazyRetry(() => import('./vnext/GuidePage'));
 const VnSupportInfoPage = lazyRetry(() => import('./vnext/SupportInfoPage'));
+const VnWeeklyReminderPopup = lazyRetry(() => import('./vnext/WeeklyReminderPopup').then((m) => ({ default: m.WeeklyReminderPopup })));
 const VnMktAnnouncementPopup = lazyRetry(() => import('./vnext/MktAnnouncementPopup').then((m) => ({ default: m.MktAnnouncementPopup })));
 const VnNtReportPage = lazyRetry(() => import('./vnext/NtReportPage'));
 const VnSettings = lazyRetry(() => import('./vnext/SettingsPanel'));
@@ -2476,6 +2478,14 @@ export default function AuthenticatedApp() {
   }, [activeTab, handleShellNavigate]);
 
   const [blockSubTab, setBlockSubTab] = useState('block-teams');
+  // Popup «Nhắc nộp Báo cáo tuần»: popup Chính sách chờ (hold) tới khi nhắc xong; ngoài cửa sổ → không hold. Chốt an toàn 8 s.
+  const [weeklyHold, setWeeklyHold] = useState(() => reminderTargets(vnNow()).length > 0);
+  useEffect(() => { if (!weeklyHold) return; const t = setTimeout(() => setWeeklyHold(false), 8000); return () => clearTimeout(t); }, [weeklyHold]);
+  const goWeeklyFromReminder = useCallback((target: 'team' | 'khoi') => {
+    const a = navActionFor(target);
+    if (a.kind === 'shell') handleShellNavigate(a.tab);
+    else { setActiveTab(a.tab); setBlockSubTab(a.sub); }
+  }, [handleShellNavigate]);
   // Hidden Khối tab «Đối ứng» — deep links / stale state fall back to Thông tin.
   useEffect(() => { if (blockSubTab === 'block-reciprocal') setBlockSubTab('block-teams'); }, [blockSubTab]);
   const [blockBudgetViewMode, setBlockBudgetViewMode] = useState<'table' | 'cards'>(() => {
@@ -12952,7 +12962,8 @@ export default function AuthenticatedApp() {
     <VnErrorBoundary name="app"><div className="mh-legacy-root">
       {!vnGate && !!user && !!userProfile && kycRequired(userProfile?.role, { profile: userProfile, isAppOwner: isAppOwnerEmail(user?.email), isBanLeader: isBanLeaderOfAny || isTruongBanKd, isBanDeputy: isBanDeputyOfAny || isPhoBanKd }) && <VnErrorBoundary><PayGateBanner c={vctx} popup onOpenKyc={() => setKycOpen(true)} /></VnErrorBoundary>}
       {!vnGate && !!userProfile && <VnErrorBoundary><GlobalSearch c={vctx} open={globalSearchOpen} onClose={() => setGlobalSearchOpen(false)} onGo={vnGo} /></VnErrorBoundary>}
-      {!vnGate && !!userProfile && <VnErrorBoundary><React.Suspense fallback={null}><VnMktAnnouncementPopup onDetail={() => vnGo('/thong-tin-ho-tro')} /></React.Suspense></VnErrorBoundary>}
+      {!vnGate && !!userProfile && <VnErrorBoundary><React.Suspense fallback={null}><VnWeeklyReminderPopup c={vctx} onGo={goWeeklyFromReminder} onActiveChange={setWeeklyHold} /></React.Suspense></VnErrorBoundary>}
+      {!vnGate && !!userProfile && <VnErrorBoundary><React.Suspense fallback={null}><VnMktAnnouncementPopup hold={weeklyHold} onDetail={() => vnGo('/thong-tin-ho-tro')} /></React.Suspense></VnErrorBoundary>}
       {!vnGate && !!userProfile && activeTab !== 'vn-home' && activeTab !== 'vn-locks' && <VnErrorBoundary><div className="mb-3"><LockBanner c={vctx} /></div></VnErrorBoundary>}
       {kycOpen && <VnErrorBoundary><KycSelfDialog c={vctx} open={kycOpen} onClose={() => setKycOpen(false)} /></VnErrorBoundary>}
       {selfRenameOpen && userProfile && <VnErrorBoundary><React.Suspense fallback={null}><VnSelfRenameDialog c={vctx} profile={userProfile} open={selfRenameOpen} onClose={() => setSelfRenameOpen(false)} onDone={(n: string) => { setUserProfile((prev: any) => ({ ...(prev || {}), fullName: n, displayName: n })); if (auth.currentUser) updateProfile(auth.currentUser, { displayName: n }).catch(() => {}); }} /></React.Suspense></VnErrorBoundary>}

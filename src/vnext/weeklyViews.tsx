@@ -13,6 +13,7 @@ import { normalizeRoleKey } from '../lib/rolePermissions';
 import { payOf, isNsReportableLine, reportableNsAmount, type PayMap, type Support } from '../../lib/vnext/support';
 import { weeklyPendingBadge } from '../../lib/vnext/banSupport';
 import { useSupport } from './SupportViews';
+import { setWeeklyFormOpen } from '../../lib/vnext/weeklyReminder';
 import { usePayMap } from './payStatus';
 
 /** Báo cáo tuần: mọi NS chưa bị từ chối (GĐK/Ban). Trạng thái trên dòng không đổi. */
@@ -54,7 +55,8 @@ function DotChips({ period, dot, onChange, submitted, month }: { period: string;
 
 /** Form Báo cáo tuần của user — dự án lấy tự động từ NS đã đăng ký. */
 /** blockId: GĐ Khối nộp cho Khối mình (không thuộc Phòng). */
-export function WeeklyForm({ c, period, lines, linesLoaded = true, blockId }: { c: VCtx; period: string; lines: NsLine[]; linesLoaded?: boolean; blockId?: string }) {
+export function WeeklyForm({ c, period, lines, linesLoaded = true, blockId, initialDot }: { c: VCtx; period: string; lines: NsLine[]; linesLoaded?: boolean; blockId?: string; initialDot?: number }) {
+  useEffect(() => { setWeeklyFormOpen(true); return () => setWeeklyFormOpen(false); }, []);
   const { toast, node } = useToast();
   const { reports, loaded: weeklyLoaded } = useWeekly(c, period, 'mine');
   const formLoaded = linesLoaded && weeklyLoaded;
@@ -62,7 +64,7 @@ export function WeeklyForm({ c, period, lines, linesLoaded = true, blockId }: { 
   const pay = usePayMap(c.db);
   const cd = currentDot(period);
   const openDot = openReportDot(period);
-  const [dot, setDot] = useState(() => openDot || (cd >= 1 && cd <= 4 ? cd : cd > 4 ? 4 : 1));
+  const [dot, setDot] = useState(() => (initialDot && initialDot >= 1 && initialDot <= 4 ? initialDot : 0) || openDot || (cd >= 1 && cd <= 4 ? cd : cd > 4 ? 4 : 1));
   const ns = useMemo(() => userNsByProject(lines, period, c.uid, {
     includeLine: (l) => reportableNsInclude(l, sup, pay),
     amountOf: (l) => reportableNsAmount(l, sup[l.id]),

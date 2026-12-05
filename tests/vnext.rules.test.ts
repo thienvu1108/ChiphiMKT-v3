@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, deleteDoc, where, Timestamp, writeBatch } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { addPeriods, getPeriodOf, isDotReportOpen } from '../lib/vnext/period';
 
 const RULES = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'utf8');
 const [EMU_HOST, EMU_PORT] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
@@ -188,14 +189,17 @@ describe('weekly_reports', () => {
     await assertFails(setDoc(doc(as('u1'), 'weekly_reports', '2026-11_1_u2'), w('u2')));
     await assertFails(setDoc(doc(as('u1'), 'weekly_reports', '2026-11_2_u1'), w('u1', 1)));
   });
-  it('đợt 4 mở 19–21/M (giờ VN): cửa sổ theo ngày hiện tại', async () => {
-    const t = new Date(Date.now() + 7 * 3600e3);
-    const d = t.getUTCDate();
-    const period = `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`;
-    const ref = doc(as('u1'), 'weekly_reports', `${period}_4_u1`);
-    const data = { ...w('u1', 4), period };
-    if (d >= 19 && d <= 21) await assertSucceeds(setDoc(ref, data));
-    else await assertFails(setDoc(ref, data));
+  it('cửa sổ nộp 4 đợt (giờ VN) khớp isDotReportOpen của lib theo thời điểm hiện tại', async () => {
+    const nowD = new Date();
+    const cur = getPeriodOf(nowD);
+    for (const period of [addPeriods(cur, -1), cur, addPeriods(cur, 1)]) {
+      for (const dot of [1, 2, 3, 4]) {
+        const ref = doc(as('u1'), 'weekly_reports', `${period}_${dot}_u1`);
+        const data = { ...w('u1', dot), period };
+        if (isDotReportOpen(period, dot, nowD)) await assertSucceeds(setDoc(ref, data));
+        else await assertFails(setDoc(ref, data));
+      }
+    }
   });
   it('Số căn chốt (closedUnits) trong items: lưu được; báo cáo cũ không có trường vẫn sửa được', async () => {
     await seed('weekly_reports/2026-11_1_u1', w('u1'));
