@@ -11,19 +11,30 @@ export { parseCurrencyFormula, HOA_DON_CHANNEL_FIELDS };
  * Tra dòng Đăng ký NS (ns_lines) khớp Người phụ trách (ownerUid) + Dự án + kỳ (period),
  * Ưu tiên NS còn hiệu lực khi xác định được duy nhất một dòng. Bản cũ có thể dùng snapshot đã lưu.
  */
-export const coImplementerOf = (row: any, nsLines: any[] = [], users: Parameters<typeof personAccountIds>[0][] = []): string => {
-  if (!row || row.implementerManual || row.ntNoBudget === true) return '';
+/**
+ * Các dòng Đăng ký NS (ns_lines) khớp bản ghi Nghiệm thu: ownerUid ∈ id tài khoản người phụ trách,
+ * cùng dự án + kỳ; theo nsLineId, hoặc kind khoi (blockId) / kind user (teamId).
+ * Trả null khi bản ghi không áp dụng tra NS (tự nhập, ngoài ĐK NS, thiếu uid/dự án, kỳ cũ).
+ */
+export const nsLinesOfRow = (row: any, nsLines: any[] = [], users: Parameters<typeof personAccountIds>[0][] = []): any[] | null => {
+  if (!row || row.implementerManual || row.ntNoBudget === true) return null;
   const uid = row.implementerUid;
   const pid = row.projectId;
   const m = normalizeMonth(row.supplementFor || row.ntMonth || row.month);
-  const stored = String(row.coImplementer || '');
-  if (!uid || !pid || !ntUsesBudgetProjects(m)) return stored;
+  if (!uid || !pid || !ntUsesBudgetProjects(m)) return null;
   const user = users.find((u) => personAccountIds(u).includes(uid));
   const accounts = new Set(personAccountIds(user, uid));
-  const matches = nsLines.filter((l) => l && !l.deleted && accounts.has(l.ownerUid) && l.projectId === pid && l.period === m
+  return nsLines.filter((l) => l && !l.deleted && accounts.has(l.ownerUid) && l.projectId === pid && l.period === m
     && (row.nsLineId ? l.id === row.nsLineId : l.kind === 'khoi'
       ? !row.blockId || l.blockId === row.blockId
       : (!l.kind || l.kind === 'user') && (!row.teamId || l.teamId === row.teamId)));
+};
+
+export const coImplementerOf = (row: any, nsLines: any[] = [], users: Parameters<typeof personAccountIds>[0][] = []): string => {
+  if (!row || row.implementerManual || row.ntNoBudget === true) return '';
+  const stored = String(row.coImplementer || '');
+  const matches = nsLinesOfRow(row, nsLines, users);
+  if (!matches) return stored;
   return matches.length === 1 ? String(matches[0].coImplementer || '') : stored;
 };
 

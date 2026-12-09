@@ -44,6 +44,7 @@ export const VN_FEATURES: VnFeature[] = [
   // Báo cáo Nghiệm thu
   { key: 'vn.nt_report.view', group: 'Báo cáo Nghiệm thu', label: 'Xem Báo cáo Nghiệm thu', desc: 'Slide báo cáo từ bản ghi “Đã nghiệm thu”.', defaults: ['gdkd', ...KHOI, ...MGMT, 'truong_ban_kd', 'pho_ban_kd'] },
   { key: 'vn.nt_report.export', group: 'Báo cáo Nghiệm thu', label: 'Tải PDF / PPTX', desc: 'Xuất báo cáo Nghiệm thu.', defaults: ['gdkd', ...KHOI, ...MGMT, 'truong_ban_kd', 'pho_ban_kd'] },
+  { key: 'vn.nt_export.kyc', group: 'Báo cáo Nghiệm thu', label: 'Xuất Excel Nghiệm thu kèm CCCD / STK', desc: 'Admin / Super Admin / Kế toán: file Excel «Nghiệm thu MKT» thêm 4 cột Số CCCD, STK ngân hàng, Ngân hàng, Tên chủ TK của người phụ trách. Cần thêm quyền «Xem thông tin thanh toán (CCCD / STK)». GĐ Khối / Trợ lý Khối KHÔNG có.', defaults: ['admin', 'accountant'] },
   { key: 'vn.nt_images.upload', group: 'Báo cáo Nghiệm thu', label: 'Tải ảnh Nghiệm thu', desc: 'Nút Tải ảnh trên từng bản ghi (Drive: Tháng/Khối/Phòng/User/Dự án).', defaults: ['admin', 'mod'] },
   { key: 'vn.nt_invoices.upload', group: 'Báo cáo Nghiệm thu', label: 'Tải Hóa đơn Nghiệm thu', desc: 'Nút «Tải Hóa Đơn» cạnh «Tải ảnh»: nhiều ảnh / PDF, không giới hạn dung lượng (tải thẳng lên Drive), thư mục Hóa đơn riêng cùng cấu trúc Tháng/Khối/Phòng/User/Dự án. Hiện trong Báo cáo Nghiệm thu, mục Hóa đơn.', defaults: ['admin', 'mod'] },
   { key: 'vn.share_links.manage', group: 'Báo cáo Nghiệm thu', label: 'Tạo / thu hồi link công khai', desc: 'Link xem báo cáo có hạn, thu hồi được.', defaults: ['admin', 'mod'] },
