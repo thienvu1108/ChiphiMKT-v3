@@ -47,6 +47,7 @@ import {
   serverTimestamp, 
   writeBatch,
   getDoc as getDocFs,
+  getDocs as getDocsFs,
   onSnapshot,
   query as fsQuery,
   where as fsWhere
@@ -94,6 +95,8 @@ import { acceptanceChoicesFor, acceptanceKhoiAssignees, khoiManagerBlockId, ntSc
 
 import { INVOICE_CHANNEL_LABELS } from '../../lib/vnext/ntInvoice';
 import { ntMktExcelMoneyCols } from '../../lib/vnext/ntMktExcelCols';
+import { canExportNtKyc, EMPTY_KYC_CELLS, kycCellsFor, withKycCols, prepareKycExport, buildNtMktWorksheet } from '../../lib/vnext/ntKycExcel';
+import { KYC_COLLECTION } from '../../lib/vnext/kyc';
 import { showNtImageUpload, showNtInvoiceUpload } from '../lib/ntUploadGate';
 
 export const AcceptanceManager = React.memo(({ 
@@ -1465,10 +1468,25 @@ export const AcceptanceManager = React.memo(({
 
     // Xuất thường: chỉ bản được tính (bổ sung chưa duyệt bị loại). Màn «Nghiệm thu bổ sung»: xuất đủ kèm trạng thái.
     const exportRecs = suppView ? displayedRecords : displayedRecords.filter(ntCountsInTotals);
+    // MC-16: chỉ Admin / Super Admin / Kế toán (+ 2 quyền) mới thêm 4 cột CCCD/STK; người khác KHÔNG đọc thêm gì.
+    const withKyc = Boolean(ntCtx) && canExportNtKyc({
+      role: userProfile?.role, can: (k) => vnCan(ntCtx, k), isGDKhoi, isTroLyKhoi, isAssistant, isMod,
+    });
+    let kycCtx: Awaited<ReturnType<typeof prepareKycExport>>['ctx'] | null = null;
+    if (withKyc) {
+      const prep = await prepareKycExport({
+        rows: exportRecs, users: allUsers, nsLines: (canCreate || canEdit) && nsReady ? nsLines : [],
+        haveNsPeriods: (canCreate || canEdit) && nsReady ? nsPeriods : [],
+        getKyc: async (id) => { const sn = await getDocFs(doc(db, KYC_COLLECTION, id)); return sn.exists() ? ({ uid: id, ...(sn.data() as any) }) : null; },
+        getNsLines: async (periods) => (await getDocsFs(fsQuery(collection(db, 'ns_lines'), fsWhere('period', 'in', periods)))).docs.map((d) => ({ id: d.id, ...d.data() })),
+      });
+      kycCtx = prep.ctx;
+      if (prep.failed) toast.warning('Một số thông tin thanh toán không đọc được');
+    }
     const data = exportRecs.map((a: any) => {
       const comp = getRowComputed(a);
       const blkInfo = resolveBlockForTeam(a, blocks, teams, teamLookup.findTeam);
-      return {
+      const baseRow = {
         'THÁNG': !suppView && ntKind === 'supp' ? (formatAcceptanceMonth(ntReportMonth(a)) || '') : (a.month || ''),
         'BỔ SUNG': isSupplement(a) ? `${suppBadge(a)} (${SUPP_STATUS_LABEL[suppStatus(a) as 'pending']})` : '',
         'NGOÀI ĐK NS': isNoBudgetRecord(a) ? 'Có' : '—',
@@ -1484,16 +1502,17 @@ export const AcceptanceManager = React.memo(({
         'GHI CHÚ': a.notes || '',
         ...ntSuppExcelCols(a),
       };
+      return kycCtx ? withKycCols(baseRow, kycCellsFor(a, kycCtx)) : baseRow;
     });
 
     {
       // Dòng TỔNG cuối file: cộng mọi cột số → khớp dòng TỔNG CỘNG trên màn hình.
       const sum: any = { 'THÁNG': `TỔNG (${exportRecs.length} bản ghi)` };
       for (const row of data) for (const [k, v] of Object.entries(row)) if (typeof v === 'number') sum[k] = (sum[k] || 0) + v;
-      data.push(sum);
+      data.push(withKyc ? withKycCols(sum, EMPTY_KYC_CELLS) : sum);
     }
     const XLSX = await loadXlsx();
-    const worksheet = XLSX.utils.json_to_sheet(data);
+    const worksheet = buildNtMktWorksheet(XLSX, data);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Nghiệm thu MKT');
     {
