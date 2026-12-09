@@ -1,5 +1,5 @@
 /**
- * MC-16: Excel «Nghiệm thu MKT» kèm Số CCCD / STK / Ngân hàng / Tên chủ TK (chỉ Admin / Super Admin / Kế toán).
+ * MC-16: Excel «Nghiệm thu MKT» kèm Số CCCD / STK / Ngân hàng / Tên chủ TK (Admin / Super Admin / Kế toán / Mod).
  * Hàm thuần: dữ liệu đọc (userKyc, ns_lines) được inject để test; KHÔNG tự gọi Firestore.
  */
 import { normalizeRoleKey } from '../roleKey.js';
@@ -20,15 +20,15 @@ export type KycCells = Record<(typeof NT_KYC_EXCEL_HEADERS)[number], string>;
 export type KycResult = { status: 'ok'; kyc: Partial<Kyc> } | { status: 'none' } | { status: 'error' };
 export type KycExportCtx = { kycByUid: Map<string, KycResult>; nsLines: any[]; users: any[] };
 
-const PRIVILEGED = new Set(['admin', 'super_admin', 'accountant']);
+const PRIVILEGED = new Set(['admin', 'super_admin', 'accountant', 'mod']);
 
-/** Chỉ Admin / Super Admin / Kế toán (vai trò THẬT) VÀ có cả 2 quyền; GĐ Khối / Trợ lý / Mod / GĐKD… luôn false. */
+/** Chỉ Admin / Super Admin / Kế toán / Mod (vai trò THẬT) VÀ có cả 2 quyền; GĐ Khối / Trợ lý / GĐKD… luôn false. */
 export function canExportNtKyc(args: {
   role: unknown;
   can: (key: string) => boolean;
-  isGDKhoi?: boolean; isTroLyKhoi?: boolean; isAssistant?: boolean; isMod?: boolean;
+  isGDKhoi?: boolean; isTroLyKhoi?: boolean; isAssistant?: boolean;
 }): boolean {
-  if (args.isGDKhoi || args.isTroLyKhoi || args.isAssistant || args.isMod) return false;
+  if (args.isGDKhoi || args.isTroLyKhoi || args.isAssistant) return false;
   if (!PRIVILEGED.has(normalizeRoleKey(args.role))) return false;
   return Boolean(args.can('vn.kyc.view') && args.can(NT_KYC_FEATURE));
 }

@@ -35,9 +35,9 @@ beforeEach(async () => {
   await seed('ns_lines/' + LID2, { period: '2026-11', kind: 'user', teamId: 'T2', blockId: 'B2', projectId: 'P1', ownerUid: 'u2', ownerName: 'U2', amount: 3000000 });
 });
 describe('B1 userKyc', () => {
-  it('đọc: chính mình, Admin, Kế toán, GĐK/Trợ lý Khối của Khối; GĐKD / Mod / user khác / GĐK Khối khác KHÔNG', async () => {
-    for (const u of ['u1', 'adm', 'kt', 'gdk', 'tlk']) await assertSucceeds(getDoc(doc(as(u), 'userKyc/u1')));
-    for (const u of ['g1', 'mod', 'u2', 'gdk2']) await assertFails(getDoc(doc(as(u), 'userKyc/u1')));
+  it('đọc: chính mình, Admin, Kế toán, Mod, GĐK/Trợ lý Khối của Khối; GĐKD / user khác / GĐK Khối khác KHÔNG', async () => {
+    for (const u of ['u1', 'adm', 'kt', 'mod', 'gdk', 'tlk']) await assertSucceeds(getDoc(doc(as(u), 'userKyc/u1')));
+    for (const u of ['g1', 'u2', 'gdk2']) await assertFails(getDoc(doc(as(u), 'userKyc/u1')));
     await assertFails(getDoc(doc(as('gdk'), 'userKyc/u2')));
     await assertFails(getDocs(collection(as('g1'), 'userKyc')));
     await assertFails(getDocs(collection(as('gdk'), 'userKyc')));
