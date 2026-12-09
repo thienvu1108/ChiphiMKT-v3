@@ -52,26 +52,34 @@ describe('thứ tự & số cột', () => {
 
 describe('canExportNtKyc', () => {
   const both = () => true;
-  it.each(['admin', 'super_admin', 'accountant', 'Kế toán'])('%s + 2 quyền → true', (role) => {
+  it.each(['admin', 'super_admin', 'accountant', 'Kế toán', 'mod', 'Mod', 'điều phối'])('%s + 2 quyền → true', (role) => {
     expect(canExportNtKyc({ role, can: both })).toBe(true);
   });
   it('thiếu 1 quyền → false', () => {
     expect(canExportNtKyc({ role: 'admin', can: (k) => k === 'vn.kyc.view' })).toBe(false);
     expect(canExportNtKyc({ role: 'admin', can: (k) => k === 'vn.nt_export.kyc' })).toBe(false);
   });
-  it.each(['mod', 'gd_khoi', 'tro_ly_khoi', 'gdkd', 'user', 'assistant', ''])('%s → false', (role) => {
+  it.each(['gd_khoi', 'tro_ly_khoi', 'gdkd', 'user', 'assistant', ''])('%s → false', (role) => {
     expect(canExportNtKyc({ role, can: both })).toBe(false);
   });
-  it('cờ GĐ Khối / Trợ lý / Mod loại trừ dù role admin', () => {
+  it('cờ GĐ Khối / Trợ lý loại trừ dù role admin', () => {
     expect(canExportNtKyc({ role: 'admin', can: both, isGDKhoi: true })).toBe(false);
     expect(canExportNtKyc({ role: 'admin', can: both, isTroLyKhoi: true })).toBe(false);
     expect(canExportNtKyc({ role: 'admin', can: both, isAssistant: true })).toBe(false);
-    expect(canExportNtKyc({ role: 'admin', can: both, isMod: true })).toBe(false);
   });
-  it('registry có key mới, defaults admin + accountant', () => {
+  it('mod đủ 2 quyền → withKycCols cho 57 cột', () => {
+    expect(canExportNtKyc({ role: 'mod', can: both })).toBe(true);
+    expect(Object.keys(withKycCols(baseRow(rec()), EMPTY_KYC_CELLS))).toHaveLength(57);
+  });
+  it('mod thiếu 1 trong 2 quyền → false', () => {
+    expect(canExportNtKyc({ role: 'mod', can: (k) => k === 'vn.kyc.view' })).toBe(false);
+    expect(canExportNtKyc({ role: 'mod', can: (k) => k === 'vn.nt_export.kyc' })).toBe(false);
+  });
+  it('registry có key mới, defaults admin + accountant + mod', () => {
     const f = VN_FEATURES.find((x) => x.key === 'vn.nt_export.kyc')!;
     expect(f.group).toBe('Báo cáo Nghiệm thu');
-    expect(f.defaults).toEqual(['admin', 'accountant']);
+    expect(f.defaults).toEqual(['admin', 'accountant', 'mod']);
+    expect(VN_FEATURES.find((x) => x.key === 'vn.kyc.view')!.defaults).toContain('mod');
   });
 });
 

@@ -1468,9 +1468,9 @@ export const AcceptanceManager = React.memo(({
 
     // Xuất thường: chỉ bản được tính (bổ sung chưa duyệt bị loại). Màn «Nghiệm thu bổ sung»: xuất đủ kèm trạng thái.
     const exportRecs = suppView ? displayedRecords : displayedRecords.filter(ntCountsInTotals);
-    // MC-16: chỉ Admin / Super Admin / Kế toán (+ 2 quyền) mới thêm 4 cột CCCD/STK; người khác KHÔNG đọc thêm gì.
+    // MC-16: chỉ Admin / Super Admin / Kế toán / Mod (+ 2 quyền) mới thêm 4 cột CCCD/STK; người khác KHÔNG đọc thêm gì.
     const withKyc = Boolean(ntCtx) && canExportNtKyc({
-      role: userProfile?.role, can: (k) => vnCan(ntCtx, k), isGDKhoi, isTroLyKhoi, isAssistant, isMod,
+      role: userProfile?.role, can: (k) => vnCan(ntCtx, k), isGDKhoi, isTroLyKhoi, isAssistant,
     });
     let kycCtx: Awaited<ReturnType<typeof prepareKycExport>>['ctx'] | null = null;
     if (withKyc) {
