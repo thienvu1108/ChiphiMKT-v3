@@ -5,7 +5,7 @@ import { useDirtyGuard } from '../lib/chunkReload';
 import { flushSync } from 'react-dom';
 import { useInvoicePages } from './invoicePages';
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, deleteDoc, doc, onSnapshot, query, setDoc, updateDoc, where, getDoc, Timestamp } from 'firebase/firestore';
+import { getDocs, collection, deleteDoc, doc, onSnapshot, query, setDoc, updateDoc, where, getDoc, Timestamp } from 'firebase/firestore';
 import { Shell, Card, Btn, Badge, Th, Td, Field, Select, Input, Tabs, Modal, Empty, Kpi, fmt, fmtM, vnTime, useToast , SearchSelect } from './ui';
 import { type VCtx, isAdmOrMod, canViewAll, gdkdTeams, teamName, blockName, blockOfTeam, teamsOfBlock, projectName, vnCan, useNsLines, userName } from './ctx';
 import { asArr } from './ctx';
@@ -18,6 +18,8 @@ import { buildReport, buildReconcile, splitNoBudget, isNoBudgetRec, recordCostBe
 import { periodLabel, getPeriodOf, addPeriods } from '../../lib/vnext/period';
 import { ntReportMonth, ntSuppInMonth, ntKindMatch, ntExportPrefix, ntSuppExcelCols, ntSuppSummary, ntSuppLeads, type NtKind } from '../../lib/vnext/ntSuppFilter';
 import { ntReportExcelRows } from '../../lib/vnext/ntReportExcel';
+import { canExportNtKyc, prepareKycExport, forceTextCols, NT_KYC_EXCEL_HEADERS, type KycExportCtx } from '../../lib/vnext/ntKycExcel';
+import { KYC_COLLECTION } from '../../lib/vnext/kyc';
 import { exportBaseName, blockCodeOf, teamCodeOf } from '../../lib/vnext/exportName';
 import { Deck, exportPptx, printDeck, type DeckData, type DeckImage } from './ntDeck';
 import { listenTeamScoped } from './teamScoped';
@@ -108,8 +110,21 @@ export default function NtReportPage({ c, fixedBlockIds, fixedTeamIds }: { c: VC
   const exportExcel = async () => {
     try {
       const XLSX = await loadXlsx();
-      const data = ntReportExcelRows(rep.records, { team: (r: any) => r.teamName || teamName(c, r.teamId), project: (r: any) => projectName(c, r.projectId, r.projectName), code: (r: any) => shortCode(r.id) });
-      const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new();
+      // MC-16c: chỉ Admin / Super Admin / Kế toán / Mod (vai trò thật, + 2 quyền) mới thêm 4 cột CCCD/STK; người khác y hệt cũ, không đọc thêm gì.
+      const withKyc = canExportNtKyc({ role: c.role, can: (k) => vnCan(c, k), isGDKhoi: c.role === 'gd_khoi', isTroLyKhoi: c.role === 'tro_ly_khoi', isAssistant: c.role === 'tro_ly_khoi' });
+      let kyc: KycExportCtx | null = null;
+      if (withKyc) {
+        const prep = await prepareKycExport({
+          rows: rep.records, users: c.users, nsLines: [], haveNsPeriods: [],
+          getKyc: async (id) => { const sn = await getDoc(doc(c.db, KYC_COLLECTION, id)); return sn.exists() ? ({ uid: id, ...(sn.data() as any) }) : null; },
+          getNsLines: async (periods) => (await getDocs(query(collection(c.db, 'ns_lines'), where('period', 'in', periods)))).docs.map((d) => ({ id: d.id, ...d.data() })),
+        });
+        kyc = prep.ctx;
+        if (prep.failed) toast('Một số thông tin thanh toán không đọc được');
+      }
+      const data = ntReportExcelRows(rep.records, { team: (r: any) => r.teamName || teamName(c, r.teamId), project: (r: any) => projectName(c, r.projectId, r.projectName), code: (r: any) => shortCode(r.id) }, kyc);
+      const ws = XLSX.utils.json_to_sheet(data);
+      if (kyc) forceTextCols(XLSX, ws, NT_KYC_EXCEL_HEADERS); const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Báo cáo Nghiệm thu');
       if (suppSum) {
         const sl = ntSuppLeads(rep.records);
