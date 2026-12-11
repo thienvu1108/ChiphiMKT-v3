@@ -71,6 +71,10 @@ describe('employeeCode', () => {
   it('ghi employeeCode không kèm employeeCodes doc → denied', async () => {
     await assertFails(selfSet('u1', 'MH1234', null));
   });
+  it('tạo employeeCodes riêng lẻ (không kèm update users) → denied (chống giữ chỗ); batch hợp lệ OK', async () => {
+    await assertFails(setDoc(doc(as('u1'), 'employeeCodes/MH0099'), EC('u1')));
+    await assertSucceeds(selfSet('u1', 'MH0099'));
+  });
   it('doc employeeCodes của người khác / mã sai định dạng / thiếu by → denied', async () => {
     await assertFails(selfSet('u1', 'MH1234', EC('u2')));
     await assertFails(selfSet('u1', 'AB1234'));

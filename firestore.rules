@@ -1805,7 +1805,8 @@ service cloud.firestore {
           && incoming().get('by', '') == request.auth.uid
           && code.matches('^MH[0-9]{3,5}[A-Z]?$')
           && incoming().keys().hasOnly(['uid', 'source', 'at', 'by'])
-          && hasUserData() && getUserData().get('employeeCode', '') == '')
+          && hasUserData() && getUserData().get('employeeCode', '') == ''
+          && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('employeeCode', '') == code)
         || isAdmin() || isSuperAdmin());
       allow update, delete: if isAdmin() || isSuperAdmin();
     }
