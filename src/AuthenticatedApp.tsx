@@ -200,9 +200,9 @@ import { db as vnDb, FIRESTORE_DB_ID, STAGING_FAKE_NOW } from './firebase';
 import { isStagingDb } from './vnext/dbTarget';
 import { buildCtx, vnCan, type VCtx } from './vnext/ctx';
 import { KycGate, KycSelfDialog, KycAdminPanel } from './vnext/KycViews';
-import { EmployeeCodeGate } from './vnext/EmployeeCodeGate';
+import { ProfileUpdateGate } from './vnext/ProfileUpdateGate';
 import { needsEmployeeCode } from '../lib/vnext/employeeCode';
-import { NameUpdateGate, NameReqButton, NameReqBulkBar, useNameReqMap, nameReqUidOf } from './vnext/nameRequest';
+import { NameReqButton, NameReqBulkBar, useNameReqMap, nameReqUidOf } from './vnext/nameRequest';
 import { PayGateBanner } from './vnext/SupportViews';
 import { NotificationBell, GlobalSearch, LockBanner, RoleHome, LocksPage, ErrorLogPage, UsageStatsPage, useClientTelemetry } from './vnext/batchViews';
 import { FOCUS_KEY } from './vnext/notify';
@@ -13575,8 +13575,7 @@ export default function AuthenticatedApp() {
       <main className={cn("mx-auto transition-all duration-300 space-y-4 sm:space-y-6")}>
         {vnGate && activeTab !== 'huong-dan' && <OnboardingGate c={vctx} />}
         {!vnGate && !!user && !!userProfile && activeTab !== 'huong-dan' && kycRequired(userProfile?.role, { profile: userProfile, isAppOwner: isAppOwnerEmail(user?.email), isBanLeader: isBanLeaderOfAny || isTruongBanKd, isBanDeputy: isBanDeputyOfAny || isPhoBanKd }) && <VnErrorBoundary><KycGate c={vctx} /></VnErrorBoundary>}
-        {!vnGate && !!user && !!userProfile && activeTab !== 'huong-dan' && needsEmployeeCode(userProfile, { vnGate, isAppOwner: isAppOwnerEmail(user?.email), isBanLeader: isBanLeaderOfAny || isTruongBanKd, isBanDeputy: isBanDeputyOfAny || isPhoBanKd }) && <VnErrorBoundary><EmployeeCodeGate c={vctx} onDone={(code, at) => setUserProfile((prev: any) => ({ ...(prev || {}), employeeCode: code, employeeCodeSource: 'self', employeeCodeAt: at }))} /></VnErrorBoundary>}
-        {!vnGate && !!user && !!userProfile && <VnErrorBoundary><NameUpdateGate c={vctx} onDone={(n) => { setUserProfile((prev: any) => ({ ...(prev || {}), fullName: n, displayName: n })); if (auth.currentUser) updateProfile(auth.currentUser, { displayName: n }).catch(() => {}); }} /></VnErrorBoundary>}
+        {!vnGate && !!user && !!userProfile && <VnErrorBoundary><ProfileUpdateGate c={vctx} allowCode={activeTab !== 'huong-dan'} codeOpts={{ vnGate, isAppOwner: isAppOwnerEmail(user?.email), isBanLeader: isBanLeaderOfAny || isTruongBanKd, isBanDeputy: isBanDeputyOfAny || isPhoBanKd }} onCodeDone={(code, at) => setUserProfile((prev: any) => ({ ...(prev || {}), employeeCode: code, employeeCodeSource: 'self', employeeCodeAt: at }))} onNameDone={(n) => { setUserProfile((prev: any) => ({ ...(prev || {}), fullName: n, displayName: n })); if (auth.currentUser) updateProfile(auth.currentUser, { displayName: n }).catch(() => {}); }} /></VnErrorBoundary>}
         {!vnGate && !!user && !!userProfile && (vctx.role === 'gd_khoi' || vctx.role === 'tro_ly_khoi' || vctx.role === 'gdkd') && <VnErrorBoundary><KhoiTodoPopup c={vctx} todo={khoiTodo} onGo={(period?: string) => {
           try { sessionStorage.setItem(SUPPORT_FILTER_KEY, 'todo'); if (period) sessionStorage.setItem(SUPPORT_PERIOD_KEY, period); } catch { /* ignore */ }
           setActiveTab('block-mgmt'); setBlockSubTab('block-support');

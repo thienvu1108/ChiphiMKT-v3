@@ -1,0 +1,139 @@
+/**
+ * Popup CHẶN gộp «Cập nhật họ tên» + «Cập nhật Mã nhân viên»: không đóng, không «Để sau», Esc / nền không đóng.
+ * Chỉ hiện ô cần thiết. Ghi tuần tự 2 batch (tên → mã) vì firestore.rules có hasOnly riêng cho từng nhánh.
+ * Ẩn tạm khi đang có KycGate / Onboarding.
+ */
+import React, { useEffect, useState } from 'react';
+import { doc, writeBatch, collection } from 'firebase/firestore';
+import { type VCtx, vnCan, gdkdTeams } from './ctx';
+import { Btn, Card, Field, Input, Overlay, useToast } from './ui';
+import { useNameReq, NAME_REQ } from './nameRequest';
+import { buildRename, cleanName, validateName, RENAME_FEATURE, type RenameActor } from '../../lib/vnext/rename';
+import { EMPLOYEE_CODE_MSG, validateEmployeeCode } from '../../lib/vnext/employeeCode';
+import { profileGateNeeds, profileGateTitle, planProfileGateBatches, buildEmployeeCodeWrites } from '../../lib/vnext/profileGate';
+
+const OTHER_GATES = '[data-testid="vn-kyc-gate"],[data-testid="vn-onboarding-modal"]';
+
+function renameActor(c: VCtx): RenameActor {
+  return { uid: c.uid, email: (c.email || '').toLowerCase() || undefined, name: c.name, role: c.role, can: vnCan(c, RENAME_FEATURE), myBlockIds: c.myBlockIds || [], gdkdTeamIds: gdkdTeams(c) };
+}
+
+export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, onCodeDone }: {
+  c: VCtx;
+  codeOpts?: Parameters<typeof profileGateNeeds>[0]['opts'];
+  /** false → tạm không đòi Mã NV (vd tab hướng dẫn). */
+  allowCode?: boolean;
+  onNameDone?: (name: string) => void;
+  onCodeDone?: (code: string, at: string) => void;
+}) {
+  const r = useNameReq(c, c.uid);
+  const [name, setName] = useState('');
+  const [raw, setRaw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [blocked, setBlocked] = useState(true);
+  const { toast, node } = useToast();
+  const profile: any = c.users.find((u: any) => (u.uid || u.id) === c.uid) || c.profile || { id: c.uid, uid: c.uid, email: c.email, fullName: c.name };
+  const oldName = String(profile?.fullName || c.name || '');
+  useEffect(() => { if (r) setName(oldName); }, [r, oldName]);
+  useEffect(() => {
+    const tick = () => setBlocked(!!document.querySelector(OTHER_GATES));
+    const i = setInterval(tick, 800); const t0 = setTimeout(tick, 400);
+    return () => { clearInterval(i); clearTimeout(t0); };
+  }, []);
+
+  const needs = profileGateNeeds({ nameReq: r, profile, opts: codeOpts });
+  const needName = needs.needName;
+  const needCode = needs.needCode && allowCode;
+  if (blocked || (!needName && !needCode)) return null;
+
+  const code = buildEmployeeCodeWrites(c.uid, raw, '').code;
+  const codeErr = raw.trim() ? validateEmployeeCode(raw) : '';
+
+  async function save() {
+    if (needName) {
+      const err = validateName(name); if (err) return toast(err, 'err');
+      if (cleanName(name) === cleanName(r!.oldName || '')) return toast('Vui lòng nhập họ tên khác tên hiện tại (đủ họ tên có dấu).', 'err');
+    }
+    if (needCode) { const e = validateEmployeeCode(raw); if (e) return toast(e, 'err'); }
+    setBusy(true);
+    let step: 'name' | 'code' = 'name';
+    try {
+      for (step of planProfileGateBatches({ needName, needCode })) {
+        if (step === 'name') {
+          const b = writeBatch(c.db);
+          const aref = doc(collection(c.db, 'auditLogs'));
+          const me = { ...profile, id: c.uid, uid: c.uid, email: profile?.email || c.email };
+          const { userPatch, audit } = buildRename(renameActor(c), me, name, new Date().toISOString(), aref.id);
+          b.set(aref, audit);
+          b.update(doc(c.db, 'users', c.uid), userPatch);
+          if (r!.by) {
+            b.set(doc(collection(c.db, 'userNotifs')), {
+              toUid: r!.by, type: 'member', title: 'Người dùng đã cập nhật họ tên',
+              body: `${r!.oldName || '—'} → ${userPatch.fullName}`.slice(0, 1000),
+              link: '', refId: c.uid, createdAt: new Date().toISOString(), createdBy: c.uid, read: false,
+            });
+          }
+          b.delete(doc(c.db, NAME_REQ, c.uid));
+          await b.commit();
+          toast(`Đã cập nhật họ tên: ${userPatch.fullName}`);
+          onNameDone?.(userPatch.fullName);
+        } else {
+          const at = new Date().toISOString();
+          const w = buildEmployeeCodeWrites(c.uid, raw, at);
+          const b = writeBatch(c.db);
+          b.set(doc(c.db, w.codeRef.collection, w.codeRef.id), w.codeDoc);
+          b.update(doc(c.db, 'users', c.uid), w.userPatch);
+          await b.commit();
+          toast('Đã lưu Mã nhân viên ' + w.code);
+          onCodeDone?.(w.code, at);
+        }
+      }
+    } catch (ex: any) {
+      if (step === 'code' && ex?.code === 'permission-denied') toast('Mã này đã được tài khoản khác sử dụng hoặc không hợp lệ. Liên hệ Admin.', 'err');
+      else toast('Không lưu được: ' + (ex?.code || ex?.message), 'err');
+    } finally { setBusy(false); }
+  }
+
+  const title = profileGateTitle({ needName, needCode });
+  return (
+    <Overlay className="bg-[var(--mh-text)]/60 flex items-center justify-center p-3" testId="vn-profile-gate" zClass="z-[1200]">
+      <div role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-[460px] max-h-[min(90dvh,100%)] flex">
+        <Card className="p-4 sm:p-5 w-full max-h-[min(90dvh,100%)] overflow-y-auto shadow-2xl border-l-4 border-l-[var(--mh-accent)] overscroll-contain pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          <div className="text-[15px] font-bold text-[var(--mh-text)]">{title}</div>
+          {needName && r && (
+            <div data-testid="vn-namereq-gate">
+              <div className="text-[13px] text-[var(--mh-text-2)] mt-1 mb-3">
+                <b>{r.byName || 'Quản trị'}</b> yêu cầu bạn cập nhật họ tên (dùng họ tên đầy đủ có dấu).
+              </div>
+              <div className="text-[12px] text-[var(--mh-text-2)] mb-2">Tên hiện tại: <b>{oldName || '—'}</b>{c.email ? ` · ${c.email}` : ''}</div>
+              {r.note && <div className="text-[12.5px] bg-[#FFF8EB] border border-[#F5C26B] rounded p-2 mb-3">Ghi chú: {r.note}</div>}
+              <Field label="Họ tên đầy đủ (có dấu)">
+                <Input value={name} onChange={(e: any) => setName(e.target.value)} maxLength={120} autoFocus data-testid="vn-namereq-gate-input" />
+              </Field>
+            </div>
+          )}
+          {needCode && (
+            <div data-testid="vn-empcode-gate" className={needName ? 'mt-4' : ''}>
+              <div className="text-[13px] text-[var(--mh-text-2)] mt-1 mb-3">
+                Hệ thống cần Mã nhân viên của bạn để ghép tài khoản với danh sách Core team theo dự án. Mã có trên thẻ/hợp đồng, dạng MH1234.
+              </div>
+              {!needName && <div className="text-[12px] text-[var(--mh-text-2)] mb-2" data-testid="vn-empcode-gate-account">Tài khoản: <b>{oldName || '—'}</b>{c.email ? ` · ${c.email}` : ''}</div>}
+              <Field label="Mã nhân viên">
+                <Input value={raw} onChange={(e: any) => setRaw(String(e.target.value).toUpperCase())} maxLength={14} autoFocus={!needName} placeholder="MH1234"
+                  onKeyDown={(e: any) => { if (e.key === 'Enter' && !busy) save(); }} data-testid="vn-empcode-gate-input" />
+              </Field>
+              {raw.trim() && code !== raw && <div className="text-[12px] mt-1 text-[var(--mh-text-2)]" data-testid="vn-empcode-gate-normalized">Mã sẽ lưu: <b>{code}</b></div>}
+              {codeErr
+                ? <div className="text-[12px] mt-1 text-[var(--mh-err)]" data-testid="vn-empcode-gate-error">{EMPLOYEE_CODE_MSG}</div>
+                : <div className="text-[12px] mt-1 text-[var(--mh-text-3)]">Gồm chữ MH + 3–5 chữ số (có thể kèm 1 chữ cái cuối). Mỗi mã chỉ dùng cho 1 tài khoản.</div>}
+            </div>
+          )}
+          <div className="flex justify-end mt-3">
+            <Btn primary disabled={busy || (needCode && (!raw.trim() || !!codeErr))} onClick={save} data-testid="vn-profile-gate-save">{busy ? 'Đang lưu…' : 'Lưu và tiếp tục'}</Btn>
+          </div>
+          {node}
+        </Card>
+      </div>
+    </Overlay>
+  );
+}
