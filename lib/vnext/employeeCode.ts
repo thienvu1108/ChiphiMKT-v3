@@ -1,0 +1,57 @@
+/**
+ * v-next: Mã nhân viên (MHxxxx) — logic thuần (không Firebase), UI / test / rules dùng chung quy tắc.
+ * Rules (firestore.rules) kiểm tra lại định dạng bằng regex ^MH[0-9]{3,5}[A-Z]?$ — phải khớp EMPLOYEE_CODE_RE.
+ */
+import { KYC_EXEMPT, isBoProfile } from './onboarding.js';
+import { normalizeRoleKey } from '../roleKey.js';
+
+export const EMPLOYEE_CODES = 'employeeCodes';
+export const EMPLOYEE_CODE_RE = /^MH\d{3,5}[A-Z]?$/;
+export const EMPLOYEE_CODE_MSG = 'Mã nhân viên dạng MH + 3–5 chữ số, có thể kèm 1 chữ cái cuối (vd MH1234)';
+
+export type EmployeeCodeSource = 'self' | 'admin' | 'cccd-sync';
+
+/** NFC, bỏ mọi khoảng trắng và dấu chấm, viết hoa. "mh.1234 " → "MH1234". */
+export function normalizeEmployeeCode(s: unknown): string {
+  return String(s ?? '').normalize('NFC').replace(/[\s.]+/g, '').toUpperCase();
+}
+
+/** '' nếu hợp lệ, ngược lại thông báo tiếng Việt. */
+export function validateEmployeeCode(s: unknown): string {
+  return EMPLOYEE_CODE_RE.test(normalizeEmployeeCode(s)) ? '' : EMPLOYEE_CODE_MSG;
+}
+
+export const hasValidEmployeeCode = (profile: any): boolean => !!profile && validateEmployeeCode(profile.employeeCode) === '' && !!String(profile.employeeCode || '').trim();
+
+/**
+ * Có phải hiện popup chặn «Cập nhật Mã nhân viên» không.
+ * Miễn trừ GIỐNG KycGate (kycRequired / missingRequiredKyc): isAppOwner, Trưởng/Phó Ban, KYC_EXEMPT roles
+ * (mod/admin/super_admin/truong_ban_kd/pho_ban_kd), hồ sơ BO, tài khoản linkedToUid / mergedInto;
+ * thêm: vnGate (đang đăng ký/chờ duyệt — onboarding) thì chưa hỏi mã.
+ */
+export function needsEmployeeCode(
+  profile: any,
+  opts: { isAppOwner?: boolean; isBanLeader?: boolean; isBanDeputy?: boolean; vnGate?: boolean } = {},
+): boolean {
+  if (!profile) return false;
+  if (opts.vnGate || opts.isAppOwner || opts.isBanLeader || opts.isBanDeputy) return false;
+  if (isBoProfile(profile) || profile.linkedToUid || profile.mergedInto) return false;
+  if (KYC_EXEMPT.includes(normalizeRoleKey(profile.role))) return false;
+  return !hasValidEmployeeCode(profile);
+}
+
+/** Đối chiếu mã lấy từ CCCD (MC-18): chưa có mã → set; bằng → same; khác → conflict (KHÔNG ghi đè, chỉ đánh cờ). */
+export function resolveSyncCode(user: any, syncCode: unknown): { action: 'set' | 'same' | 'conflict' } {
+  const next = normalizeEmployeeCode(syncCode);
+  const cur = hasValidEmployeeCode(user) ? normalizeEmployeeCode(user.employeeCode) : '';
+  if (!cur) return { action: 'set' };
+  return { action: cur === next ? 'same' : 'conflict' };
+}
+
+/** none = chưa có · self = tự khai (chưa xác minh) · verified = Admin / đối chiếu CCCD · conflict = lệch mã CCCD. */
+export function employeeCodeStatus(user: any): 'none' | 'self' | 'verified' | 'conflict' {
+  if (!hasValidEmployeeCode(user)) return 'none';
+  if (user?.employeeCodeConflict) return 'conflict';
+  const s = user?.employeeCodeSource;
+  return s === 'admin' || s === 'cccd-sync' ? 'verified' : 'self';
+}

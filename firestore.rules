@@ -366,7 +366,19 @@ service cloud.firestore {
               'assignedTeam', 'assignedTeams', 'managedTeams', 'teamScopes', 'teamIds',
               'permissions', 'customPermissions', 'extraPermissions', 'scopes',
               'isAdmin', 'isSuperAdmin', 'migratedFromUid', 'emailIndexId',
-              'linkedToUid', 'linkedAt'];
+              'linkedToUid', 'linkedAt',
+              'employeeCode', 'employeeCodeSource', 'employeeCodeAt', 'employeeCodeConflict'];
+    }
+
+    // Mã nhân viên: user tự đặt MỘT LẦN (chưa có mã), cùng batch với employeeCodes/{code} của chính mình. Chỉ chạy 1 lần / user.
+    function selfEmployeeCodeOk(userId) {
+      return userChangedKeys().hasOnly(['employeeCode', 'employeeCodeSource', 'employeeCodeAt', 'updatedAt'])
+        && existing().get('employeeCode', '') == ''
+        && incoming().get('employeeCodeSource', '') == 'self'
+        && incoming().get('employeeCode', '') is string
+        && incoming().get('employeeCode', '').matches('^MH[0-9]{3,5}[A-Z]?$')
+        && existsAfter(/databases/$(database)/documents/employeeCodes/$(incoming().employeeCode))
+        && getAfter(/databases/$(database)/documents/employeeCodes/$(incoming().employeeCode)).data.uid == userId;
     }
 
     function userChangedKeys() {
@@ -592,6 +604,8 @@ service cloud.firestore {
       // Người khác (không phải Admin): chỉ đổi tên (renameUserOk), ghi khi duyệt đăng ký, đánh dấu liên kết.
       // Phòng (teamId/teamName/teamCode), role, phạm vi: chỉ Admin / Super Admin.
       allow update: if isSignedIn() && (
+        // Nhánh NHẸ đặt trước: tự đặt Mã nhân viên lần đầu (xem selfEmployeeCodeOk).
+        (isOwner(userId) && selfEmployeeCodeOk(userId)) ||
         (isOwner(userId) && selfUpdateDoesNotEscalate()) ||
         (isOwner(userId) && selfRenameOk(userId)) ||
         // Đổi tên (chỉ trường tên + nhật ký) — đặt trước các nhánh nặng để không vượt giới hạn 1000 biểu thức.
@@ -1252,14 +1266,14 @@ service cloud.firestore {
     // BEGIN GENERATED vn-registry (lib/vnext/featureRegistry.ts → npm run gen:vn-rules). Không sửa tay.
     function vnDefaultPerms(role) {
       return
-      role == 'admin' ? ['vn.ns.view', 'vn.ns.team_edit', 'vn.ns.support_approve', 'vn.ns.support_export', 'vn.kyc.view', 'vn.kyc.manage', 'vn.approvals.login_popup', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.cdt.manage', 'vn.reports.admin_edit', 'vn.team_nt.view', 'vn.report.phong.view', 'vn.report.khoi.view', 'vn.report.ban.view', 'vn.report_mgmt.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.nt_export.kyc', 'vn.nt_images.upload', 'vn.nt_invoices.upload', 'vn.share_links.manage', 'vn.nt_records.assign', 'vn.nt_records.manual_assignee', 'vn.approvals.review', 'vn.transfer.direct', 'vn.dual_gdkd.assign', 'vn.users.rename', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.team_status.edit', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards', 'vn.errorlog.view', 'vn.usage.view'] :
-      role == 'mod' ? ['vn.ns.view', 'vn.kyc.view', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.team_nt.view', 'vn.report.phong.view', 'vn.report.khoi.view', 'vn.report.ban.view', 'vn.report_mgmt.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.nt_export.kyc', 'vn.nt_images.upload', 'vn.nt_invoices.upload', 'vn.share_links.manage', 'vn.nt_records.assign', 'vn.nt_records.manual_assignee', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
-      role == 'accountant' ? ['vn.ns.view', 'vn.kyc.view', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.team_nt.view', 'vn.report.phong.view', 'vn.report.khoi.view', 'vn.report.ban.view', 'vn.report_mgmt.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.nt_export.kyc', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.team_status.edit', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
+      role == 'admin' ? ['vn.ns.view', 'vn.ns.team_edit', 'vn.ns.support_approve', 'vn.ns.support_export', 'vn.kyc.view', 'vn.kyc.manage', 'vn.approvals.login_popup', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.bankd.core_team', 'vn.cdt.manage', 'vn.reports.admin_edit', 'vn.team_nt.view', 'vn.report.phong.view', 'vn.report.khoi.view', 'vn.report.ban.view', 'vn.report_mgmt.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.nt_export.kyc', 'vn.nt_images.upload', 'vn.nt_invoices.upload', 'vn.share_links.manage', 'vn.nt_records.assign', 'vn.nt_records.manual_assignee', 'vn.approvals.review', 'vn.transfer.direct', 'vn.dual_gdkd.assign', 'vn.users.rename', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.team_status.edit', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards', 'vn.errorlog.view', 'vn.usage.view'] :
+      role == 'mod' ? ['vn.ns.view', 'vn.kyc.view', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.bankd.core_team', 'vn.team_nt.view', 'vn.report.phong.view', 'vn.report.khoi.view', 'vn.report.ban.view', 'vn.report_mgmt.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.nt_export.kyc', 'vn.nt_images.upload', 'vn.nt_invoices.upload', 'vn.share_links.manage', 'vn.nt_records.assign', 'vn.nt_records.manual_assignee', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
+      role == 'accountant' ? ['vn.ns.view', 'vn.kyc.view', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.bankd.core_team', 'vn.team_nt.view', 'vn.report.phong.view', 'vn.report.khoi.view', 'vn.report.ban.view', 'vn.report_mgmt.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.nt_export.kyc', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.team_status.edit', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
       role == 'gdda' ? ['vn.ns.view', 'vn.ns.register', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.weekly.submit', 'vn.weekly.login_popup', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
-      role == 'gd_khoi' ? ['vn.ns.view', 'vn.ns.khoi_register', 'vn.ns.support_approve', 'vn.ns.support_export', 'vn.kyc.view', 'vn.approvals.login_popup', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.weekly.submit', 'vn.weekly.login_popup', 'vn.team_nt.view', 'vn.report.phong.view', 'vn.report.khoi.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.approvals.review', 'vn.users.rename', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
+      role == 'gd_khoi' ? ['vn.ns.view', 'vn.ns.khoi_register', 'vn.ns.support_approve', 'vn.ns.support_export', 'vn.kyc.view', 'vn.approvals.login_popup', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.bankd.core_team', 'vn.weekly.submit', 'vn.weekly.login_popup', 'vn.team_nt.view', 'vn.report.phong.view', 'vn.report.khoi.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.approvals.review', 'vn.users.rename', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
       role == 'tro_ly_khoi' ? ['vn.ns.view', 'vn.ns.khoi_register', 'vn.ns.support_approve', 'vn.ns.support_export', 'vn.kyc.view', 'vn.approvals.login_popup', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.weekly.submit', 'vn.weekly.login_popup', 'vn.team_nt.view', 'vn.report.phong.view', 'vn.report.khoi.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.approvals.review', 'vn.users.rename', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
-      role == 'truong_ban_kd' ? ['vn.ns.view', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.report.ban.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
-      role == 'pho_ban_kd' ? ['vn.ns.view', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.report.ban.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
+      role == 'truong_ban_kd' ? ['vn.ns.view', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.bankd.core_team', 'vn.report.ban.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
+      role == 'pho_ban_kd' ? ['vn.ns.view', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.bankd.core_team', 'vn.report.ban.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
       role == 'gdkd' ? ['vn.ns.view', 'vn.ns.register', 'vn.ns.team_edit', 'vn.approvals.login_popup', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.weekly.submit', 'vn.weekly.login_popup', 'vn.team_nt.view', 'vn.report.phong.view', 'vn.report.export', 'vn.nt_report.view', 'vn.nt_report.export', 'vn.approvals.review', 'vn.users.rename', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
       role == 'assistant' ? ['vn.ns.view', 'vn.ns.register', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.weekly.submit', 'vn.weekly.login_popup', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
       role == 'user' ? ['vn.ns.view', 'vn.ns.register', 'vn.bankd.projects', 'vn.bankd.support_pct', 'vn.bankd.support_pct_edit', 'vn.weekly.submit', 'vn.weekly.login_popup', 'vn.team_nt.view', 'vn.users.rename_self', 'vn.guide.view', 'vn.support_info.view', 'vn.notif.bell', 'vn.home.role', 'vn.search.global', 'vn.view.cards'] :
@@ -1768,6 +1782,32 @@ service cloud.firestore {
         && incoming().keys().hasOnly(['day', 'uid', 'role', 'blockId', 'banKdId', 'device', 'screens', 'first', 'last', 'expireAt'])
         && incoming().screens is map && incoming().screens.size() <= 60 && incoming().device in ['desktop', 'mobile', 'tablet'];
       allow delete: if isAdmin();
+    }
+
+    // Core team theo dự án (nhập từ Google Sheet / sửa tay: chỉ Admin). Không chứa CCCD / SĐT.
+    match /coreTeam/{projectId} {
+      allow read: if isSignedIn() && hasUserData();
+      allow create, update: if (isAdmin() || isSuperAdmin())
+        && incoming().get('projectId', '') == projectId
+        && !incoming().keys().hasAny(['cccd', 'phone']);
+      allow delete: if isAdmin() || isSuperAdmin();
+    }
+    match /coreTeamImports/{id} {
+      allow read, create: if isAdmin() || isSuperAdmin();
+      allow update, delete: if false;
+    }
+    // Mỗi mã nhân viên 1 tài khoản: user chỉ TẠO (create-only) cho chính mình khi chưa có mã; Admin ghi mọi trường hợp.
+    match /employeeCodes/{code} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && (
+        (incoming().get('uid', '') == request.auth.uid
+          && incoming().get('source', '') == 'self'
+          && incoming().get('by', '') == request.auth.uid
+          && code.matches('^MH[0-9]{3,5}[A-Z]?$')
+          && incoming().keys().hasOnly(['uid', 'source', 'at', 'by'])
+          && hasUserData() && getUserData().get('employeeCode', '') == '')
+        || isAdmin() || isSuperAdmin());
+      allow update, delete: if isAdmin() || isSuperAdmin();
     }
 
     match /payStatus/{uid} {
