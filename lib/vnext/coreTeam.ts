@@ -256,9 +256,9 @@ export const STATUS_HAS = 'Đã có tài khoản';
 export const STATUS_NONE = 'Chưa có tài khoản trên hệ thống';
 export type CoreRow = Member & {
   hasAccount: boolean; status: typeof STATUS_HAS | typeof STATUS_NONE; verified: boolean; selfDeclared: boolean; conflict: boolean;
-  uid?: string; accountName?: string; accountEmail?: string;
+  uid?: string; accountName?: string; accountEmail?: string; linkedAt?: unknown;
 };
-export function coreTeamRowsWithStatus(members: Member[], codeIndex: Record<string, { uid: string; source?: string } | undefined>, users: any[] = []): CoreRow[] {
+export function coreTeamRowsWithStatus(members: Member[], codeIndex: Record<string, { uid: string; source?: string; at?: unknown } | undefined>, users: any[] = []): CoreRow[] {
   const byUid = new Map<string, any>();
   const byCode = new Map<string, any>();
   for (const u of users || []) {
@@ -274,7 +274,7 @@ export function coreTeamRowsWithStatus(members: Member[], codeIndex: Record<stri
     const verified = has && (source === 'admin' || source === 'cccd-sync');
     return {
       ...m, hasAccount: has, status: has ? STATUS_HAS : STATUS_NONE, verified, selfDeclared: has && !verified, conflict: !!u?.employeeCodeConflict,
-      uid, accountName: u ? String(u.fullName || u.displayName || '') : undefined, accountEmail: u ? String(u.email || '') : undefined,
+      uid, linkedAt: hit?.at, accountName: u ? String(u.fullName || u.displayName || '') : undefined, accountEmail: u ? String(u.email || '') : undefined,
     };
   });
 }

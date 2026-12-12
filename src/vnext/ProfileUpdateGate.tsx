@@ -4,13 +4,16 @@
  * Ẩn tạm khi đang có KycGate / Onboarding.
  */
 import React, { useEffect, useState } from 'react';
-import { doc, writeBatch, collection } from 'firebase/firestore';
+import { doc, writeBatch, collection, getDocs } from 'firebase/firestore';
 import { type VCtx, vnCan, gdkdTeams } from './ctx';
 import { Btn, Card, Field, Input, Overlay, useToast } from './ui';
 import { useNameReq, NAME_REQ } from './nameRequest';
 import { buildRename, cleanName, validateName, RENAME_FEATURE, type RenameActor } from '../../lib/vnext/rename';
-import { EMPLOYEE_CODE_MSG, validateEmployeeCode } from '../../lib/vnext/employeeCode';
+import { EMPLOYEE_CODE_MSG, validateEmployeeCode, normalizeEmployeeCode } from '../../lib/vnext/employeeCode';
 import { profileGateNeeds, profileGateTitle, planProfileGateBatches, buildEmployeeCodeWrites } from '../../lib/vnext/profileGate';
+
+/** MC-21: kết quả sau khi lưu mã — khớp Core team? (chỉ ĐỌC coreTeam). matches=null → đang tải / không đọc được. */
+type CodeResult = { code: string; loading: boolean; matches: { project: string; ban: string }[] | null };
 
 const OTHER_GATES = '[data-testid="vn-kyc-gate"],[data-testid="vn-onboarding-modal"]';
 
@@ -30,6 +33,7 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
   const [name, setName] = useState('');
   const [raw, setRaw] = useState('');
   const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<CodeResult | null>(null);
   const [blocked, setBlocked] = useState(true);
   const { toast, node } = useToast();
   const profile: any = c.users.find((u: any) => (u.uid || u.id) === c.uid) || c.profile || { id: c.uid, uid: c.uid, email: c.email, fullName: c.name };
@@ -44,7 +48,7 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
   const needs = profileGateNeeds({ nameReq: r, profile, opts: codeOpts });
   const needName = needs.needName;
   const needCode = needs.needCode && allowCode;
-  if (blocked || (!needName && !needCode)) return null;
+  if (!result && (blocked || (!needName && !needCode))) return null;
 
   const code = buildEmployeeCodeWrites(c.uid, raw, '').code;
   const codeErr = raw.trim() ? validateEmployeeCode(raw) : '';
@@ -86,12 +90,60 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
           await b.commit();
           toast('Đã lưu Mã nhân viên ' + w.code);
           onCodeDone?.(w.code, at);
+          setResult({ code: w.code, loading: true, matches: null });
+          try { // Chỉ ĐỌC: lỗi ⇒ chỉ báo đã lưu, không chặn người dùng.
+            const snap = await getDocs(collection(c.db, 'coreTeam'));
+            const matches: { project: string; ban: string }[] = [];
+            snap.forEach((d) => {
+              const v: any = d.data();
+              if ((v?.members || []).some((m: any) => normalizeEmployeeCode(m?.code) === w.code)) {
+                const pid = String(v?.projectId || d.id);
+                matches.push({ project: String(v?.projectName || (c.projects || []).find((p: any) => p.id === pid)?.name || pid), ban: String(v?.banName || '') });
+              }
+            });
+            matches.sort((a, b) => a.project.localeCompare(b.project, 'vi'));
+            setResult({ code: w.code, loading: false, matches });
+          } catch { setResult({ code: w.code, loading: false, matches: null }); }
         }
       }
     } catch (ex: any) {
       if (step === 'code' && ex?.code === 'permission-denied') toast('Mã này đã được tài khoản khác sử dụng hoặc không hợp lệ. Liên hệ Admin.', 'err');
       else toast('Không lưu được: ' + (ex?.code || ex?.message), 'err');
     } finally { setBusy(false); }
+  }
+
+  if (result) {
+    const ok = !!result.matches?.length;
+    const none = result.matches !== null && !result.matches.length;
+    const rtitle = none ? 'Đã lưu — mã chưa có trong Core team' : 'Đã lưu Mã nhân viên';
+    return (
+      <Overlay className="bg-[var(--mh-text)]/60 flex items-center justify-center p-3" testId="vn-profile-gate" zClass="z-[1200]">
+        <div role="dialog" aria-modal="true" aria-label={rtitle} className="w-full max-w-[460px] max-h-[min(90dvh,100%)] flex">
+          <Card className="p-4 sm:p-5 w-full max-h-[min(90dvh,100%)] overflow-y-auto shadow-2xl border-l-4 border-l-[var(--mh-accent)] overscroll-contain pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+            <div data-testid="vn-gate-code-result" data-result={result.loading ? 'loading' : ok ? 'match' : none ? 'none' : 'saved'}>
+              <div className="text-[15px] font-bold text-[var(--mh-text)]">{rtitle}</div>
+              <div className="text-[13px] text-[var(--mh-text-2)] mt-1">Mã nhân viên: <b>{result.code}</b></div>
+              {result.loading && <div className="text-[12.5px] text-[var(--mh-text-3)] mt-3">Đang đối chiếu với danh sách Core team…</div>}
+              {ok && (
+                <div className="mt-3 rounded-lg border border-[#A7DDC2] bg-[#EAF8F1] p-3 text-[12.5px]" data-testid="vn-gate-code-match">
+                  <div className="font-semibold text-[#0F7B4A]">Khớp danh sách Core team</div>
+                  <ul className="list-disc pl-5 mt-1">{result.matches!.map((m, i) => <li key={i}>{m.project}{m.ban ? ` — ${m.ban}` : ''}</li>)}</ul>
+                  <div className="mt-2 text-[var(--mh-text-2)]">Tài khoản của bạn đã được liên kết với Core team của các dự án trên. Mã tự khai sẽ được đánh dấu "chưa xác minh" đến khi Admin đối chiếu.</div>
+                </div>
+              )}
+              {none && (
+                <div className="mt-3 rounded-lg border border-[#F5C26B] bg-[#FFF8EB] p-3 text-[12.5px]" data-testid="vn-gate-code-nomatch">
+                  Bạn vẫn dùng hệ thống bình thường; nếu bạn thuộc Core team, nhờ Admin cập nhật danh sách — hệ thống sẽ tự liên kết khi mã xuất hiện.
+                </div>
+              )}
+            </div>
+            <div className="flex justify-end mt-3">
+              <Btn primary disabled={result.loading} onClick={() => setResult(null)} data-testid="vn-gate-code-result-close">Đóng</Btn>
+            </div>
+          </Card>
+        </div>
+      </Overlay>
+    );
   }
 
   const title = profileGateTitle({ needName, needCode });

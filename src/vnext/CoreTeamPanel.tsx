@@ -14,6 +14,8 @@ import {
   STATUS_HAS, STATUS_NONE, type CoreTeamDoc, type Member,
 } from '../../lib/vnext/coreTeam';
 import { CoreTeamImportModal } from './CoreTeamImport';
+import { useCoreTeamIndex } from './useCoreTeamIndex';
+import { coreProjectsOfCode, reconcileCoreLinks } from '../../lib/vnext/coreTeamIndex';
 
 const norm = (s?: string) => (s || '').toLowerCase().trim();
 const projectsOfBan = (c: VCtx, ban: any) => c.projects.filter((p: any) => !p.deleted && (p.banKdId === ban.id || (!p.banKdId && p.banKdName && norm(p.banKdName) === norm(ban.name))));
@@ -33,13 +35,15 @@ export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] 
   const [allDocs, setAllDocs] = useState<Record<string, CoreTeamDoc>>({});   // Admin: toàn bộ coreTeam (~36 doc)
   const [one, setOne] = useState<CoreTeamDoc | null>(null);                  // người xem: 1 doc dự án đang chọn
   const [loaded, setLoaded] = useState(false);
-  const [codeIndex, setCodeIndex] = useState<Record<string, { uid: string; source?: string }>>({});
+  const [codeIndex, setCodeIndex] = useState<Record<string, { uid: string; source?: string; at?: unknown }>>({});
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('');
   const [form, setForm] = useState<Form | null>(null);
   const [del, setDel] = useState<Member | null>(null);
   const [importing, setImporting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
+  const core = useCoreTeamIndex(c, true); // MC-21: đọc 1 lần toàn bộ coreTeam + employeeCodes (cache 5 phút) cho badge nhiều dự án + rà soát
   const { toast, node } = useToast();
 
   useEffect(() => {
@@ -55,7 +59,7 @@ export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] 
   }, [c.db, admin, project?.id]);
   useEffect(() => { // 1 lần khi mở tab
     getDocs(collection(c.db, 'employeeCodes')).then((s) => {
-      const m: Record<string, { uid: string; source?: string }> = {}; s.forEach((d) => { const v: any = d.data(); m[d.id] = { uid: v.uid, source: v.source }; }); setCodeIndex(m);
+      const m: Record<string, { uid: string; source?: string; at?: unknown }> = {}; s.forEach((d) => { const v: any = d.data(); m[d.id] = { uid: v.uid, source: v.source, at: v.at }; }); setCodeIndex(m);
     }).catch(() => {});
   }, [c.db]);
 
@@ -64,9 +68,25 @@ export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] 
   const shown = useMemo(() => {
     const k = foldText(q);
     return rows.filter((r) => (!k || foldText(r.name).includes(k) || foldText(r.code).includes(k))
-      && (!filter || (filter === 'has' ? r.hasAccount : !r.hasAccount)));
+      && (!filter || (filter === 'has' ? r.hasAccount : filter === 'self' ? r.selfDeclared : !r.hasAccount)));
   }, [rows, q, filter]);
   const hasN = rows.filter((r) => r.hasAccount).length;
+  const selfN = rows.filter((r) => r.selfDeclared).length;
+  const multiProjects = (code: string) => (core.index && code ? coreProjectsOfCode(core.index, code) : []);
+  /** Mã trùng tên: cùng mã nhưng nhiều họ tên khác nhau (trong toàn bộ Core team) hoặc lệch mã CCCD. */
+  const dupN = rows.filter((r) => r.conflict || (r.code && new Set((core.index?.namesOfCode.get(r.code) || []).map((n) => foldText(n))).size > 1)).length;
+  const linkText = (r: any) => (!r.hasAccount ? null : r.verified ? 'đã xác minh (CCCD/Admin)' : 'tự khai · chưa xác minh');
+  const linkTime = (r: any) => (r.hasAccount && r.linkedAt ? `${vnTime(r.linkedAt)} · tự động` : '—');
+  const recon = useMemo(() => (reconcileOpen ? reconcileCoreLinks(core.coreDocs, core.codes, c.users) : null), [reconcileOpen, core.coreDocs, core.codes, c.users]);
+  async function exportReconcile() {
+    if (!recon) return;
+    const XLSX = await loadXlsx(); const wb = XLSX.utils.book_new();
+    // Không có CCCD / SĐT — chỉ mã, tên, email tài khoản.
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(recon.coreRows.map((r) => ({ 'Mã NV': r.code, 'Họ tên danh sách': r.name, 'Dự án': r.project, 'Ban': r.ban, 'Liên kết': r.link, 'Nguồn mã': r.source, 'Thời điểm liên kết': r.at ? vnTime(r.at) : '', 'Tên tài khoản': r.accountName, 'Email': r.email }))), 'Core team');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(recon.outsideRows.map((r) => ({ 'Mã NV': r.code, 'Tên tài khoản': r.accountName, 'Email': r.email, 'Nguồn mã': r.source }))), 'TK có mã ngoài Core');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(recon.multiNameRows.map((r) => ({ 'Mã NV': r.code, 'Các họ tên': r.names }))), 'Mã nhiều tên');
+    XLSX.writeFile(wb, 'Ra soat lien ket Core team.xlsx');
+  }
 
   // ── ghi (Admin) ─────────────────────────────────────────────
   async function mutate(fn: (m: Member[]) => Member[]) {
@@ -122,34 +142,41 @@ export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] 
         </Field>
         <div className="flex-1" />
         <Btn onClick={exportXlsx} disabled={!shown.length} data-testid="vn-coreteam-export">⬇ Xuất Excel</Btn>
+        {admin && <Btn onClick={() => setReconcileOpen(true)} disabled={!core.loaded} title={core.error ? 'Không tải được dữ liệu' : undefined} data-testid="vn-coreteam-reconcile">Rà soát liên kết</Btn>}
         {admin && <Btn primary onClick={() => setImporting(true)} data-testid="vn-coreteam-import">Nhập từ Google Sheet</Btn>}
         {admin && project && <Btn onClick={() => openForm()} data-testid="vn-coreteam-add">+ Thêm thành viên</Btn>}
       </Card>
 
       {!project ? <Card className="p-4"><Empty>Ban này chưa có dự án</Empty></Card> : (
         <>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             <Kpi label="Thành viên" value={rows.length} />
-            <Kpi label="Đã có tài khoản" value={hasN} tone="ok" />
+            <Kpi label="Đã liên kết" value={hasN} tone="ok" />
+            <Kpi label="Tự khai · chưa xác minh" value={selfN} />
             <Kpi label="Chưa có tài khoản" value={rows.length - hasN} tone={rows.length - hasN ? 'err' : undefined} />
+            <Kpi label="Mã trùng tên / xung đột" value={dupN} tone={dupN ? 'err' : undefined} />
           </div>
           <Card className="p-3">
             <div className="flex flex-wrap gap-2 mb-3">
               <div className="w-full sm:w-64"><Input value={q} onChange={(e: any) => setQ(e.target.value)} placeholder="Tìm tên / mã…" data-testid="vn-coreteam-search" /></div>
-              <Select value={filter} onChange={setFilter} data-testid="vn-coreteam-filter" options={[{ value: '', label: 'Mọi trạng thái' }, { value: 'has', label: STATUS_HAS }, { value: 'none', label: STATUS_NONE }]} />
+              <Select value={filter} onChange={setFilter} data-testid="vn-coreteam-filter" options={[{ value: '', label: 'Mọi trạng thái' }, { value: 'has', label: STATUS_HAS }, { value: 'self', label: 'Tự khai' }, { value: 'none', label: STATUS_NONE }]} />
             </div>
             {!loaded ? <Empty>Đang tải…</Empty> : !rows.length ? <Empty>Dự án này chưa có danh sách Core team{admin ? ' — nhập từ Google Sheet hoặc thêm thủ công' : ''}</Empty> : (
               <div className="overflow-x-auto"><table data-mh-responsive className="w-full"><thead><tr>
-                <Th>#</Th><Th>Mã NV</Th><Th>Họ tên</Th><Th>Phòng KD</Th><Th>Khối</Th><Th>Tài khoản hệ thống</Th><Th>Trạng thái</Th>{admin && <Th></Th>}
+                <Th>#</Th><Th>Mã NV</Th><Th>Họ tên</Th><Th>Phòng KD</Th><Th>Khối</Th><Th>Tài khoản hệ thống</Th><Th>Liên kết</Th><Th>Thời điểm liên kết</Th><Th>Trạng thái</Th>{admin && <Th></Th>}
               </tr></thead><tbody>
                 {shown.map((r, i) => (
                   <tr key={(r.code || 'n') + i} className={r.hasAccount ? '' : 'bg-amber-50'} data-testid="vn-coreteam-row">
                     <Td label="#">{i + 1}</Td>
-                    <Td label="Mã NV"><b>{r.code || '—'}</b></Td>
+                    <Td label="Mã NV"><b>{r.code || '—'}</b>{multiProjects(r.code).length > 1 && <div><Badge c="info" title={multiProjects(r.code).map((id) => c.projects.find((p: any) => p.id === id)?.name || id).join(', ')}><span data-testid="vn-coreteam-multi">Core team ở {multiProjects(r.code).length} dự án</span></Badge></div>}</Td>
                     <Td label="Họ tên">{r.name}</Td>
                     <Td label="Phòng KD">{r.deptCode}</Td>
                     <Td label="Khối">{r.khoiCode}</Td>
                     <Td label="Tài khoản hệ thống">{r.hasAccount ? (r.accountName || r.accountEmail ? <>{r.accountName}<div className="text-[11px] text-[var(--mh-text-3)]">{r.accountEmail}</div></> : '—') : ''}</Td>
+                    <Td label="Liên kết"><span data-testid="vn-coreteam-link" data-linked={r.hasAccount ? (r.verified ? 'verified' : 'self') : 'none'}>
+                      {r.hasAccount ? <><Badge c="ok">Đã liên kết</Badge> <span className={`text-[11px] ${r.verified ? 'text-[var(--mh-ok)]' : 'text-[#B45309]'}`}>{linkText(r)}</span></> : <span className="inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#FDECEC] text-[#B42318]">Chưa có tài khoản</span>}
+                    </span></Td>
+                    <Td label="Thời điểm liên kết" className="whitespace-nowrap text-[12px]">{linkTime(r)}</Td>
                     <Td label="Trạng thái"><span className="inline-flex flex-wrap gap-1" data-testid="vn-coreteam-status">
                       {r.hasAccount ? <Badge c="ok">{STATUS_HAS}</Badge> : <Badge c="warn">{STATUS_NONE}</Badge>}
                       {r.selfDeclared && <Badge c="mute">Tự khai – chưa xác minh</Badge>}
@@ -167,6 +194,22 @@ export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] 
         </>
       )}
 
+      {admin && (
+        <Modal open={reconcileOpen} onClose={() => setReconcileOpen(false)} title="Rà soát liên kết Mã NV ↔ Core team (chỉ xem)"
+          footer={<><Btn onClick={() => setReconcileOpen(false)}>Đóng</Btn><Btn primary disabled={!recon} onClick={exportReconcile} data-testid="vn-coreteam-reconcile-xlsx">Tải báo cáo rà soát (.xlsx)</Btn></>}>
+          <div data-testid="vn-coreteam-reconcile-modal">
+            {!recon ? <Empty>Đang tải…</Empty> : (
+              <div className="grid grid-cols-2 gap-2 text-[13px]">
+                {([['Mã NV khác nhau trong Core team', recon.distinctCodes], ['Mã đã liên kết tài khoản', recon.linkedCodes], ['Mã chưa có tài khoản', recon.unlinkedCodes], ['Đã liên kết bằng mã tự khai', recon.selfDeclaredLinked],
+                  ['Tài khoản có mã nhưng không thuộc Core team', recon.accountsWithCodeNotInCore], ['Mã có nhiều họ tên khác nhau', recon.codesMultiName], ['Thành viên thiếu mã', recon.membersMissingCode], ['Mã thuộc nhiều dự án', recon.codesInMultiProject]] as [string, number][]).map(([l, v]) => (
+                  <div key={l} className="rounded-lg border border-[var(--mh-border)] px-3 py-2"><div className="text-[11px] text-[var(--mh-text-2)]">{l}</div><div className="text-[18px] font-bold tabular-nums">{v}</div></div>
+                ))}
+              </div>
+            )}
+            <div className="text-[11px] text-[var(--mh-text-3)] mt-3">Chỉ đọc — không ghi dữ liệu. Báo cáo không chứa CCCD / số điện thoại.</div>
+          </div>
+        </Modal>
+      )}
       {admin && <CoreTeamImportModal c={c} open={importing} onClose={() => setImporting(false)} allDocs={allDocs} />}
 
       <Modal open={!!form} onClose={() => !busy && setForm(null)} title={form?.oldCode === null ? 'Thêm thành viên Core team' : 'Sửa thành viên Core team'}

@@ -26,6 +26,9 @@ import { canSeeOthersKyc, type Kyc, accountForLine, hasPayInfo } from '../../lib
 import { kycRequired } from '../../lib/vnext/onboarding';
 import { isBanKdLeader, isBanKdDeputy } from '../lib/orgPermissions';
 import { loadXlsx } from '../lib/loadXlsx';
+import { useCoreTeamIndex } from './useCoreTeamIndex';
+import { CoreBadge, CoreSummary, CORE_ERR_TITLE } from './CoreTeamBits';
+import { canUseCoreFilter, coreStatusOf, coreLabel, matchesCoreFilter, summarizeCore, CORE_FILTER_OPTIONS_NS, type CoreIndex, type CoreFilter } from '../../lib/vnext/coreTeamIndex';
 
 export const SUPPORT_APPROVE = 'vn.ns.support_approve';
 export const SUPPORT_EXPORT = 'vn.ns.support_export';
@@ -206,10 +209,11 @@ function lineKyc(k: Kyc | null | undefined, line: NsLine): Kyc | null {
 }
 type Row = { line: NsLine; s?: Support; status: SupportStatus; kyc?: Kyc | null };
 
-async function exportXlsx(c: VCtx, rows: Row[], fileName: string) {
+async function exportXlsx(c: VCtx, rows: Row[], fileName: string, core?: CoreIndex | null) {
   const XLSX = await loadXlsx();
   const data = rows.map((r) => ({
     'Tháng': periodLabel(r.line.period), 'Khối': blockName(c, r.line.blockId), 'Phòng': teamName(c, r.line.teamId), 'Họ tên': r.line.ownerName || userName(c, r.line.ownerUid),
+    ...(core ? { 'Core team': coreLabel(coreStatusOf(core, r.line.ownerUid, r.line.projectId)) } : {}),
     'Email': r.line.ownerEmail || '', 'Dự án': projectName(c, r.line.projectId),
     ...excelSupportPctFields(c.projects.find((p) => p.id === r.line.projectId), c.banKds || [], r.line.period),
     'Ngân sách đăng ký (đ)': Number(r.line.amount) || 0,
@@ -219,22 +223,23 @@ async function exportXlsx(c: VCtx, rows: Row[], fileName: string) {
   }));
   const ws = XLSX.utils.json_to_sheet(data);
   // CCCD / STK là chuỗi (giữ số 0 đầu, không thành số mũ). Cột tỉ lệ ngay sau Dự án.
-  ws['!cols'] = [10, 14, 18, 24, 26, 26, 14, 36, 18, 16, 18, 24, 16, 16, 24, 20, 18, 14, 24, 18, 18].map((w) => ({ wch: w }));
+  ws['!cols'] = [10, 14, 18, 24, ...(core ? [18] : []), 26, 26, 14, 36, 18, 16, 18, 24, 16, 16, 24, 20, 18, 14, 24, 18, 18].map((w) => ({ wch: w }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Duyet ho tro MKT');
   XLSX.writeFile(wb, fileName);
 }
 
-function Filters({ c, rows, f, setF, showStatus = true, buckets = false }: { c: VCtx; rows: Row[]; f: any; setF: (f: any) => void; showStatus?: boolean; buckets?: boolean }) {
+function Filters({ c, rows, f, setF, showStatus = true, buckets = false, showCore = false, coreState }: { c: VCtx; rows: Row[]; f: any; setF: (f: any) => void; showStatus?: boolean; buckets?: boolean; showCore?: boolean; coreState?: { loaded: boolean; error: boolean } }) {
   const teams = [...new Set(rows.map((r) => r.line.teamId).filter(Boolean))] as string[];
   const users = [...new Map(rows.filter((r) => !f.teamId || r.line.teamId === f.teamId).map((r) => [r.line.ownerUid, r.line.ownerName || userName(c, r.line.ownerUid)])).entries()];
   const projects = [...new Set(rows.map((r) => r.line.projectId))];
-  const active = [f.teamId, f.ownerUid, f.projectId, showStatus ? f.status : ''].filter(Boolean).length;
+  const active = [f.teamId, f.ownerUid, f.projectId, showStatus ? f.status : '', showCore ? f.core : ''].filter(Boolean).length;
   const fields = <>
     <Field label="Phòng"><SearchSelect value={f.teamId || ''} onChange={(v: string) => setF({ ...f, teamId: v, ownerUid: '' })} options={[{ value: '', label: 'Tất cả' }, ...teams.map((t) => ({ value: t, label: teamName(c, t) }))]} data-testid="vn-sup-f-team" /></Field>
     <Field label="User"><SearchSelect value={f.ownerUid || ''} onChange={(v: string) => setF({ ...f, ownerUid: v })} options={[{ value: '', label: 'Tất cả' }, ...users.map(([u, n]) => ({ value: u as string, label: n as string }))]} data-testid="vn-sup-f-user" /></Field>
     <Field label="Dự án"><SearchSelect value={f.projectId || ''} onChange={(v: string) => setF({ ...f, projectId: v })} options={[{ value: '', label: 'Tất cả' }, ...projects.map((p) => ({ value: p, label: projectName(c, p) }))]} data-testid="vn-sup-f-project" /></Field>
     {showStatus && <Field label="Trạng thái"><SearchSelect sort={false} value={f.status || ''} onChange={(v: string) => setF({ ...f, status: v })} options={[{ value: '', label: 'Tất cả' }, { value: 'todo', label: 'Cần xử lý (chờ + duyệt lại)' }, ...(buckets ? (['pending', 'reapproval', 'need_pay', 'khoi_ok', 'approved', 'rejected'] as Bucket[]).map((s) => ({ value: s, label: BUCKET_LABEL[s] })) : (['pending', 'reapproval', 'need_pay', 'approved', 'rejected'] as SupportStatus[]).map((s) => ({ value: s, label: SUPPORT_LABEL[s] }))), { value: 'ban_pending', label: 'Chờ Ban KD duyệt' }, { value: 'ban_reapproval', label: 'Chờ Ban KD duyệt lại' }]} data-testid="vn-sup-f-status" /></Field>}
+    {showCore && <Field label="Core team"><div title={coreState?.error ? CORE_ERR_TITLE : undefined}><SearchSelect sort={false} disabled={!coreState?.loaded || !!coreState?.error} value={f.core || ''} onChange={(v: string) => setF({ ...f, core: v })} options={CORE_FILTER_OPTIONS_NS} data-testid="vn-sup-f-core" /></div></Field>}
   </>;
   return <FilterSheet activeCount={active}>{fields}</FilterSheet>;
 }
@@ -261,9 +266,13 @@ export function SupportReviewPanel({ c, blockId, period, lines, linesLoaded = tr
   const all: Row[] = useMemo(() => own.map((line) => { const s = sup[line.id]; return { line, s, status: effectiveStatus(line, s, payOf(pay, line.ownerUid)), kyc: lineKyc(kycs[line.ownerUid || ''], line) }; })
     .sort((a, b) => String(a.line.ownerName || '').localeCompare(String(b.line.ownerName || ''), 'vi') || projectName(c, a.line.projectId).localeCompare(projectName(c, b.line.projectId), 'vi')), [own, sup, kycs, pay, c.blocks]);
   const banKind = f.status === 'ban_pending' ? 'first' : f.status === 'ban_reapproval' ? 'reapproval' : null;
-  const rows = banKind
+  const showCore = canUseCoreFilter(c.role);
+  const coreSt = useCoreTeamIndex(c, showCore);
+  const coreOf = (r: Row) => coreStatusOf(coreSt.index, r.line.ownerUid, r.line.projectId);
+  const coreF: CoreFilter = showCore && coreSt.index ? (f.core || '') : '';
+  const rows = (banKind
     ? filterRows(all, { ...f, status: '' }).filter((r) => banPendingKind(r.line, r.s) === banKind)
-    : filterRows(all, f);
+    : filterRows(all, f)).filter((r) => matchesCoreFilter(coreOf(r), coreF));
   const split = useMemo(() => splitByStatus(own, sup, pay), [own, sup, pay, c.blocks]);
   if (!blockId) return <Card className="p-5 text-[13px]">Bạn chưa được gán Khối.</Card>;
 
@@ -291,10 +300,11 @@ export function SupportReviewPanel({ c, blockId, period, lines, linesLoaded = tr
   return (
     <div className="space-y-3 font-['Be_Vietnam_Pro',sans-serif]" data-testid="vn-support-review">
       <div className="flex flex-wrap gap-2 items-end">
-        <Filters c={c} rows={all} f={f} setF={setF} />
-        {canExport && <Btn onClick={() => exportXlsx(c, rows, exportFileName({ blockCode: blockId ? blockCodeOf(c.blocks.find((b) => b.id === blockId)) || blockId : '', month: period, teamCode: f.teamId ? teamCodeOf(c.teams.find((t) => t.id === f.teamId)) : '', projectName: f.projectId ? projectName(c, f.projectId) : '' }, 'xlsx'))} data-testid="vn-support-export">⬇ Xuất Excel</Btn>}
+        <Filters c={c} rows={all} f={f} setF={setF} showCore={showCore} coreState={coreSt} />
+        {canExport && <Btn onClick={() => exportXlsx(c, rows, exportFileName({ blockCode: blockId ? blockCodeOf(c.blocks.find((b) => b.id === blockId)) || blockId : '', month: period, teamCode: f.teamId ? teamCodeOf(c.teams.find((t) => t.id === f.teamId)) : '', projectName: f.projectId ? projectName(c, f.projectId) : '' }, 'xlsx'), coreSt.index)} data-testid="vn-support-export">⬇ Xuất Excel</Btn>}
       </div>
       {linesLoaded ? <StatusSplitKpis split={split} testId="vn-support-split" onPick={(st) => setF({ ...f, status: st })} active={f.status} /> : <LoadingBlock label="Đang tải ngân sách…" />}
+      <CoreSummary filter={coreF} {...summarizeCore(rows, (r) => Number(r.line.amount) || 0)} unit="khoản" onClear={() => setF({ ...f, core: '' })} testId="vn-core-summary" />
       <Card>
         <div className="px-4 py-3 flex flex-wrap items-center gap-2 border-b border-[var(--mh-border)]">
           <div className="font-semibold text-[14px] flex-1">Duyệt hỗ trợ MKT · {blockName(c, blockId)} · {periodLabel(period)} ({rows.length})</div>
@@ -309,7 +319,7 @@ export function SupportReviewPanel({ c, blockId, period, lines, linesLoaded = tr
             {rows.map((r) => <div key={r.line.id} data-testid="vn-support-row" data-line={r.line.id} className={`rounded-xl border p-3 space-y-1.5 ${focus === r.line.id ? 'border-[var(--mh-navy)] ring-2 ring-[#BFD0F5]' : 'border-[var(--mh-border)]'}`}>
               <div className="flex items-start gap-2">
                 {canDecide && r.status !== 'need_pay' && <input type="checkbox" className="mt-1" aria-label="Chọn" checked={sel.has(r.line.id)} onChange={(e) => { const n = new Set(sel); e.target.checked ? n.add(r.line.id) : n.delete(r.line.id); setSel(n); }} />}
-                <div className="flex-1 min-w-0"><div className="font-semibold text-[14px] truncate">{r.line.ownerName || userName(c, r.line.ownerUid)}</div><div className="text-[11px] text-[var(--mh-text-3)]">{r.line.kind === 'khoi' ? 'NS Khối' : teamName(c, r.line.teamId)}</div></div>
+                <div className="flex-1 min-w-0"><div className="font-semibold text-[14px] truncate">{r.line.ownerName || userName(c, r.line.ownerUid)}</div><div className="text-[11px] text-[var(--mh-text-3)]">{r.line.kind === 'khoi' ? 'NS Khối' : teamName(c, r.line.teamId)}</div>{showCore && coreSt.index && <CoreBadge s={coreOf(r)} testId="vn-core-badge" />}</div>
                 <SupportBadge status={r.status} />
               </div>
               <div className="flex text-[13px]"><span className="flex-1 truncate">{projectName(c, r.line.projectId)}</span><b className="tabular-nums">{fmt(r.line.amount)} đ</b></div>
@@ -325,7 +335,7 @@ export function SupportReviewPanel({ c, blockId, period, lines, linesLoaded = tr
           </tr></thead><tbody>
             {rows.map((r) => <tr key={r.line.id} data-testid="vn-support-row" data-line={r.line.id} className={focus === r.line.id ? "bg-[#EEF3FF]" : ""}>
               {canDecide && <Td>{r.status !== 'need_pay' && <input type="checkbox" aria-label="Chọn" checked={sel.has(r.line.id)} onChange={(e) => { const n = new Set(sel); e.target.checked ? n.add(r.line.id) : n.delete(r.line.id); setSel(n); }} />}</Td>}
-              <Td><div className="font-medium">{r.line.ownerName || userName(c, r.line.ownerUid)}</div><div className="text-[11px] text-[var(--mh-text-3)]">{r.line.kind === 'khoi' ? 'NS Khối' : teamName(c, r.line.teamId)}</div>
+              <Td><div className="font-medium">{r.line.ownerName || userName(c, r.line.ownerUid)}</div><div className="text-[11px] text-[var(--mh-text-3)]">{r.line.kind === 'khoi' ? 'NS Khối' : teamName(c, r.line.teamId)}</div>{showCore && coreSt.index && <CoreBadge s={coreOf(r)} testId="vn-core-badge" />}
                 <div className="md:hidden text-[12px] mt-0.5" data-testid="vn-support-mobile-info">{projectName(c, r.line.projectId)} · <b>{fmt(r.line.amount)}</b>{canSee && <div className="text-[11px] text-[var(--mh-text-2)]">{r.kyc?.bankAccount ? `${r.kyc.bankName} · ${r.kyc.bankAccount} · ${r.kyc.accountHolder}` : 'Chưa khai TT thanh toán'}</div>}</div></Td>
               <Td className="hidden md:table-cell">{projectName(c, r.line.projectId)}</Td>
               <Td r className="font-semibold hidden md:table-cell">{fmt(r.line.amount)}</Td>
@@ -389,9 +399,13 @@ export function AdminNsRecords({ c }: { c: VCtx }) {
     .map((line) => ({ line, s: sup[line.id], status: effectiveStatus(line, sup[line.id], payOf(pay, line.ownerUid)), kyc: lineKyc(kycAll[line.ownerUid || ''], line) })), [lines, sup, period, blockId, kycAll, pay, c.blocks]);
   const banKind = f.status === 'ban_pending' ? 'first' : f.status === 'ban_reapproval' ? 'reapproval' : null;
   const isBucket = !banKind && BUCKET_ORDER.includes(f.status) && f.status !== 'pending' && f.status !== 'reapproval' && f.status !== 'need_pay';
-  const rows = banKind
+  const showCore = canUseCoreFilter(c.role);
+  const coreSt = useCoreTeamIndex(c, showCore);
+  const coreOf = (r: Row) => coreStatusOf(coreSt.index, r.line.ownerUid, r.line.projectId);
+  const coreF: CoreFilter = showCore && coreSt.index ? (f.core || '') : '';
+  const rows = (banKind
     ? filterRows(all, { ...f, status: '' }).filter((r) => banPendingKind(r.line, r.s) === banKind)
-    : filterRows(all, isBucket ? { ...f, status: '' } : f).filter((r) => !isBucket || bucketOf(stageOf(r.status as St5, r.line, r.s)) === f.status);
+    : filterRows(all, isBucket ? { ...f, status: '' } : f).filter((r) => !isBucket || bucketOf(stageOf(r.status as St5, r.line, r.s)) === f.status)).filter((r) => matchesCoreFilter(coreOf(r), coreF));
   const groups = useMemo(() => {
     const m = new Map<string, Row[]>();
     for (const r of rows) { if (!m.has(r.line.projectId)) m.set(r.line.projectId, []); m.get(r.line.projectId)!.push(r); }
@@ -404,21 +418,22 @@ export function AdminNsRecords({ c }: { c: VCtx }) {
       <div className="flex flex-wrap gap-2 items-end">
         <Field label="Tháng"><PeriodPicker value={period} onChange={setPeriod} settings={c.settings} db={c.db} /></Field>
         <Field label="Khối"><SearchSelect value={blockId} onChange={(v: string) => { setBlockId(v); setF({ ...f, teamId: '', ownerUid: '' }); }} options={[{ value: '', label: 'Tất cả' }, ...blocks.map((b) => ({ value: b, label: blockName(c, b) }))]} /></Field>
-        <Filters c={c} rows={all} f={f} setF={setF} buckets />
-        {vnCan(c, SUPPORT_EXPORT) && canSee && <Btn onClick={() => exportXlsx(c, rows, exportFileName({ blockCode: blockId ? blockCodeOf(c.blocks.find((b) => b.id === blockId)) || blockId : '', month: period, teamCode: f.teamId ? teamCodeOf(c.teams.find((t) => t.id === f.teamId)) : '', projectName: f.projectId ? projectName(c, f.projectId) : '' }, 'xlsx'))} data-testid="vn-admin-ns-export">⬇ Xuất Excel</Btn>}
+        <Filters c={c} rows={all} f={f} setF={setF} buckets showCore={showCore} coreState={coreSt} />
+        {vnCan(c, SUPPORT_EXPORT) && canSee && <Btn onClick={() => exportXlsx(c, rows, exportFileName({ blockCode: blockId ? blockCodeOf(c.blocks.find((b) => b.id === blockId)) || blockId : '', month: period, teamCode: f.teamId ? teamCodeOf(c.teams.find((t) => t.id === f.teamId)) : '', projectName: f.projectId ? projectName(c, f.projectId) : '' }, 'xlsx'), coreSt.index)} data-testid="vn-admin-ns-export">⬇ Xuất Excel</Btn>}
         <ViewToggle mode={mode} onChange={setMode} />
       </div>
       <BucketSummary split={splitByBucket(all)} onPick={(st) => setF({ ...f, status: st })} active={f.status} />
+      <CoreSummary filter={coreF} {...summarizeCore(rows, (r) => Number(r.line.amount) || 0)} unit="khoản" onClear={() => setF({ ...f, core: '' })} testId="vn-core-summary" />
       {!linesLoaded ? <Card><LoadingBlock label="Đang tải ngân sách…" /></Card> : !groups.length ? <Card><Empty>Không có bản ghi đăng ký cho bộ lọc này</Empty></Card> : groups.map((g) => (
         <Card key={g.pid} data-testid="vn-admin-ns-group">
           <div className="px-4 py-2.5 flex flex-wrap items-center gap-2 border-b border-[var(--mh-border)] bg-[var(--mh-surface-2)]"><div className="font-semibold text-[14px] flex-1">{projectName(c, g.pid)}{(() => { const e = baseSupportPctAtPeriod(c.projects.find((p) => p.id === g.pid), c.banKds || [], period); return e ? <span className="ml-2 text-[12px] font-medium text-[var(--mh-text-2)]" data-testid="vn-pct-cell" title={e.fallback === 'current' ? 'Không có lịch sử bao phủ kỳ — tỉ lệ hiện tại' : (e.source === 'ban' ? 'Theo Ban KD' : 'Riêng dự án')}>· Tỉ lệ hỗ trợ MKT {fmtPct(e.pct)}{e.fallback === 'current' ? '*' : ''}</span> : <span className="ml-2 text-[12px] font-medium text-[var(--mh-text-3)]" data-testid="vn-pct-cell">· Tỉ lệ hỗ trợ MKT —</span>; })()}<PctNoteBtn project={c.projects.find((p) => p.id === g.pid)} period={period} /></div><Badge c="info">{g.rs.length} bản ghi · {fmt(g.total)} đ</Badge></div>
           {mode === 'card' ? <div className="p-2.5 grid gap-2 md:grid-cols-2 xl:grid-cols-3">{g.rs.map((r) => <div key={r.line.id} data-testid="vn-admin-ns-row" className="rounded-xl border border-[var(--mh-border)] p-3 space-y-1">
-            <div className="flex items-start gap-2"><div className="flex-1 min-w-0"><div className="font-semibold text-[13px] truncate">{r.line.ownerName || userName(c, r.line.ownerUid)}</div><div className="text-[11px] text-[var(--mh-text-3)]">{teamName(c, r.line.teamId)} · {blockName(c, r.line.blockId)}</div></div><SupportBadge status={r.status} line={r.line} s={r.s} /></div>
+            <div className="flex items-start gap-2"><div className="flex-1 min-w-0"><div className="font-semibold text-[13px] truncate">{r.line.ownerName || userName(c, r.line.ownerUid)}</div><div className="text-[11px] text-[var(--mh-text-3)]">{teamName(c, r.line.teamId)} · {blockName(c, r.line.blockId)}</div>{showCore && coreSt.index && <CoreBadge s={coreOf(r)} testId="vn-core-badge" />}</div><SupportBadge status={r.status} line={r.line} s={r.s} /></div>
             <div className="text-[13px] font-bold tabular-nums">{fmt(r.line.amount)} đ</div><KycCells k={r.kyc} canSee={canSee} compact />
             {r.s?.status === 'rejected' && r.s.reason && <div className="text-[11px] text-[var(--mh-err)]">{r.s.reason}</div>}
             <div className="text-[11px] text-[var(--mh-text-2)]">{isAutoNow(r.line, r.s) ? AUTO_APPROVED_NOTE : r.s ? `${r.s.decidedByName} · ${vnTime(r.s.decidedAt)}` : '—'}</div></div>)}</div> :
           <div className="overflow-x-auto"><table className="w-full table-fixed min-w-[980px]" data-testid="vn-admin-ns-table"><NsRecordsCols /><thead><tr><Th>Họ tên</Th><Th>Phòng</Th><Th>Khối</Th><Th r>Ngân sách</Th><Th>Thông tin TT</Th><Th>Trạng thái</Th><Th>Người duyệt</Th></tr></thead><tbody>
-            {g.rs.map((r) => <tr key={r.line.id} data-testid="vn-admin-ns-row"><Td className="font-medium truncate">{r.line.ownerName || userName(c, r.line.ownerUid)}</Td><Td className="text-[12px] truncate" title={teamName(c, r.line.teamId)}>{teamName(c, r.line.teamId)}</Td><Td className="text-[12px] truncate">{blockName(c, r.line.blockId)}</Td>
+            {g.rs.map((r) => <tr key={r.line.id} data-testid="vn-admin-ns-row"><Td className="font-medium truncate"><div className="truncate">{r.line.ownerName || userName(c, r.line.ownerUid)}</div>{showCore && coreSt.index && <CoreBadge s={coreOf(r)} testId="vn-core-badge" />}</Td><Td className="text-[12px] truncate" title={teamName(c, r.line.teamId)}>{teamName(c, r.line.teamId)}</Td><Td className="text-[12px] truncate">{blockName(c, r.line.blockId)}</Td>
               <Td r className="font-semibold tabular-nums whitespace-nowrap">{fmt(r.line.amount)}</Td><Td><KycCells k={r.kyc} canSee={canSee} compact /></Td><Td><SupportBadge status={r.status} line={r.line} s={r.s} />{r.s?.status === 'rejected' && r.s.reason && <div className="text-[11px] text-[var(--mh-err)]">{r.s.reason}</div>}</Td>
               <Td className="text-[11px] text-[var(--mh-text-2)]">{isAutoNow(r.line, r.s) ? AUTO_APPROVED_NOTE : r.s ? `${r.s.decidedByName} · ${vnTime(r.s.decidedAt)}` : '—'}</Td></tr>)}
           </tbody></table></div>}
