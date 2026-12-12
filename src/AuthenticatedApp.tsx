@@ -200,7 +200,9 @@ import { db as vnDb, FIRESTORE_DB_ID, STAGING_FAKE_NOW } from './firebase';
 import { isStagingDb } from './vnext/dbTarget';
 import { buildCtx, vnCan, type VCtx } from './vnext/ctx';
 import { KycGate, KycSelfDialog, KycAdminPanel } from './vnext/KycViews';
-import { NameUpdateGate, NameReqButton, NameReqBulkBar, useNameReqMap, nameReqUidOf } from './vnext/nameRequest';
+import { ProfileUpdateGate } from './vnext/ProfileUpdateGate';
+import { needsEmployeeCode } from '../lib/vnext/employeeCode';
+import { NameReqButton, NameReqBulkBar, useNameReqMap, nameReqUidOf } from './vnext/nameRequest';
 import { PayGateBanner } from './vnext/SupportViews';
 import { NotificationBell, GlobalSearch, LockBanner, RoleHome, LocksPage, ErrorLogPage, UsageStatsPage, useClientTelemetry } from './vnext/batchViews';
 import { FOCUS_KEY } from './vnext/notify';
@@ -238,6 +240,7 @@ const VnRenameUserButton = lazyRetry(() => import('./vnext/RenameUser').then((m)
 const VnSelfRenameDialog = lazyRetry(() => import('./vnext/RenameUser').then((m) => ({ default: m.SelfRenameDialog })));
 const VnBanReport = lazyRetry(() => VnPages().then((m) => ({ default: m.BanReport })));
 const VnBanProjects = lazyRetry(() => import('./vnext/BanKdPanels').then((m) => ({ default: m.BanProjectsPanel })));
+const VnCoreTeam = lazyRetry(() => import('./vnext/CoreTeamPanel').then((m) => ({ default: m.CoreTeamPanel })));
 const VnCdtPanel = lazyRetry(() => import('./vnext/BanKdPanels').then((m) => ({ default: m.CdtPanel })));
 const VnBanSupportPct = lazyRetry(() => import('./vnext/BanKdPanels').then((m) => ({ default: m.BanSupportPctPanel })));
 const VnFallback = () => <div className="p-6 text-sm text-[var(--mh-text-2)]">Đang tải…</div>;
@@ -2225,7 +2228,7 @@ export default function AuthenticatedApp() {
   }, [canEditBlockBudget, isUserAuthorizedForBlockBudget]);
 
   // Ban KD Management States & Filtering
-  const [bankdSubTab, setBankdSubTab] = useState<'bankd-info' | 'bankd-budgets' | 'bankd-nt' | 'bankd-weekly' | 'bankd-projects' | 'bankd-pct' | 'bankd-overview'>('bankd-info');
+  const [bankdSubTab, setBankdSubTab] = useState<'bankd-info' | 'bankd-budgets' | 'bankd-nt' | 'bankd-weekly' | 'bankd-projects' | 'bankd-pct' | 'bankd-coreteam' | 'bankd-overview'>('bankd-info');
   const [selectedBanKdId, setSelectedBanKdId] = useState<string>('');
 
   const myBanKds = useMemo(() => {
@@ -3914,6 +3917,7 @@ export default function AuthenticatedApp() {
   const vnActionable = useMemo(() => actionablePending(vctx, vnPendingReqs), [vctx, vnPendingReqs]);
   // GĐK / Trợ lý Khối: khoản NS MKT Chờ duyệt / Cần duyệt lại trong Khối mình → popup + chấm đỏ menu Quản lý Khối.
   const canPctView = vnCan(vctx, 'vn.bankd.support_pct');
+  const canCoreTeamView = vnCan(vctx, 'vn.bankd.core_team');
   const khoiTodo = useKhoiTodo(vctx, !vnGate && (vctx.role === 'gd_khoi' || vctx.role === 'tro_ly_khoi') && vnCan(vctx, 'vn.ns.support_approve'));
   // Quản lý Khối › Duyệt: chỉ yêu cầu có Khối đích = Khối đang chọn (Admin cũng theo Khối đang chọn); GĐK/Trợ lý chỉ Khối mình.
   const inActiveKhoi = useCallback((r: any) => {
@@ -13499,7 +13503,7 @@ export default function AuthenticatedApp() {
                       <FileCheck className="w-3.5 h-3.5 shrink-0" />
                       <span>Nghiệm thu MKT</span>
                     </button>
-                    {([['bankd-projects', 'Dự án của Ban', Building2], ['bankd-pct', 'Tỉ lệ hỗ trợ MKT', Wallet]] as const).filter(([id]) => id !== 'bankd-pct' || canPctView).map(([id, label, Ic]) => (
+                    {([['bankd-projects', 'Dự án của Ban', Building2], ['bankd-pct', 'Tỉ lệ hỗ trợ MKT', Wallet], ['bankd-coreteam', 'Core team', Users]] as const).filter(([id]) => (id !== 'bankd-pct' || canPctView) && (id !== 'bankd-coreteam' || canCoreTeamView)).map(([id, label, Ic]) => (
                       <button key={id}
                         onClick={() => { setActiveTab('bankd-mgmt'); setBankdSubTab(id); setIsMobileMenuOpen(false); }}
                         className={cn(
@@ -13571,7 +13575,7 @@ export default function AuthenticatedApp() {
       <main className={cn("mx-auto transition-all duration-300 space-y-4 sm:space-y-6")}>
         {vnGate && activeTab !== 'huong-dan' && <OnboardingGate c={vctx} />}
         {!vnGate && !!user && !!userProfile && activeTab !== 'huong-dan' && kycRequired(userProfile?.role, { profile: userProfile, isAppOwner: isAppOwnerEmail(user?.email), isBanLeader: isBanLeaderOfAny || isTruongBanKd, isBanDeputy: isBanDeputyOfAny || isPhoBanKd }) && <VnErrorBoundary><KycGate c={vctx} /></VnErrorBoundary>}
-        {!vnGate && !!user && !!userProfile && <VnErrorBoundary><NameUpdateGate c={vctx} onDone={(n) => { setUserProfile((prev: any) => ({ ...(prev || {}), fullName: n, displayName: n })); if (auth.currentUser) updateProfile(auth.currentUser, { displayName: n }).catch(() => {}); }} /></VnErrorBoundary>}
+        {!vnGate && !!user && !!userProfile && <VnErrorBoundary><ProfileUpdateGate c={vctx} allowCode={activeTab !== 'huong-dan'} codeOpts={{ vnGate, isAppOwner: isAppOwnerEmail(user?.email), isBanLeader: isBanLeaderOfAny || isTruongBanKd, isBanDeputy: isBanDeputyOfAny || isPhoBanKd }} onCodeDone={(code, at) => setUserProfile((prev: any) => ({ ...(prev || {}), employeeCode: code, employeeCodeSource: 'self', employeeCodeAt: at }))} onNameDone={(n) => { setUserProfile((prev: any) => ({ ...(prev || {}), fullName: n, displayName: n })); if (auth.currentUser) updateProfile(auth.currentUser, { displayName: n }).catch(() => {}); }} /></VnErrorBoundary>}
         {!vnGate && !!user && !!userProfile && (vctx.role === 'gd_khoi' || vctx.role === 'tro_ly_khoi' || vctx.role === 'gdkd') && <VnErrorBoundary><KhoiTodoPopup c={vctx} todo={khoiTodo} onGo={(period?: string) => {
           try { sessionStorage.setItem(SUPPORT_FILTER_KEY, 'todo'); if (period) sessionStorage.setItem(SUPPORT_PERIOD_KEY, period); } catch { /* ignore */ }
           setActiveTab('block-mgmt'); setBlockSubTab('block-support');
@@ -13840,6 +13844,7 @@ export default function AuthenticatedApp() {
                 { id: 'bankd-weekly', label: 'Báo cáo Ban', icon: BarChart3, testId: 'bankd-sub-bankd-weekly' },
                 { id: 'bankd-projects', label: 'Dự án của Ban', short: 'Dự án', icon: Building2, testId: 'bankd-sub-bankd-projects' },
                 ...(canPctView ? [{ id: 'bankd-pct', label: 'Tỉ lệ hỗ trợ MKT', short: '% HT MKT', icon: Wallet, testId: 'bankd-sub-bankd-pct' }] : []),
+                ...(canCoreTeamView ? [{ id: 'bankd-coreteam', label: 'Core team', short: 'Core team', icon: Users, testId: 'bankd-sub-bankd-coreteam' }] : []),
               ] as any} />
           )}
 
@@ -16079,7 +16084,10 @@ export default function AuthenticatedApp() {
               {activeTab === 'bankd-mgmt' && bankdSubTab === 'bankd-pct' && canPctView && !(isTruongBanKd && userAllowedBanKds.length === 0) && (
                 <VnErrorBoundary><React.Suspense fallback={<VnFallback />}><VnBanSupportPct key={currentActiveBanKd?.id || 'none'} c={vctx} ban={currentActiveBanKd} /></React.Suspense></VnErrorBoundary>
               )}
-              {activeTab === 'bankd-mgmt' && !['bankd-weekly', 'bankd-projects', 'bankd-pct', 'bankd-overview'].includes(bankdSubTab) && !((isTruongBanKd || isPhoBanKd) && userAllowedBanKds.length === 0) && (
+              {activeTab === 'bankd-mgmt' && bankdSubTab === 'bankd-coreteam' && canCoreTeamView && !(isTruongBanKd && userAllowedBanKds.length === 0) && (
+                <VnErrorBoundary><React.Suspense fallback={<VnFallback />}><VnCoreTeam c={vctx} allowedBans={userAllowedBanKds} /></React.Suspense></VnErrorBoundary>
+              )}
+              {activeTab === 'bankd-mgmt' && !['bankd-weekly', 'bankd-projects', 'bankd-pct', 'bankd-coreteam', 'bankd-overview'].includes(bankdSubTab) && !((isTruongBanKd || isPhoBanKd) && userAllowedBanKds.length === 0) && (
                 <BanKdManagementView
                   activeSubTab={bankdSubTab as any}
                   hideSubNav
