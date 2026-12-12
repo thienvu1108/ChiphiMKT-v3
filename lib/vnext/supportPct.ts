@@ -2,6 +2,7 @@
  * Tỉ lệ hỗ trợ MKT theo dự án (Quản lý Ban KD › Tỉ lệ hỗ trợ MKT).
  *  - projects.supportPct: % hỗ trợ MKT của dự án (0–100, null = chưa đặt)
  *  - projects.supportNote: ghi chú / điều kiện (≤ 2000 ký tự, hiển thị nguyên văn)
+ *  - projects.supportConditional: boolean — ghi chú là chính sách có điều kiện (badge cam «Có điều kiện»)
  * Từ kỳ SUPPORT_V2_FROM (2026-12) KHÔNG còn rơi về % chung của Ban; kỳ trước giữ logic cũ (legacy*).
  * Các trường cũ (supportBonus*, supportMaxPerSale, supportCdt, ban_kd.supportPct...) vẫn nằm trong dữ liệu
  * nhưng không còn đọc/hiển thị/ghi. Mỗi lần đổi ghi thêm 1 phần tử vào supportPctHistory (tối đa 100).
@@ -18,8 +19,11 @@ const isPeriod = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\
 /** Ghi chú hỗ trợ MKT của dự án (trim cuối, cắt 2000; không phải chuỗi → ''). */
 export const supportNoteOf = (p: any): string => (typeof p?.supportNote === 'string' ? p.supportNote.trimEnd().slice(0, SUPPORT_NOTE_MAX) : '');
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().trim();
-/** Có điều kiện = ghi chú không rỗng và khác «Không có» (bỏ dấu/hoa thường). */
-export function hasSupportCondition(p: any): boolean { const n = supportNoteOf(p).trim(); return !!n && fold(n) !== 'khong co'; }
+/** Có điều kiện = cờ projects.supportConditional === true (không suy luận theo nội dung ghi chú). */
+export function hasSupportCondition(p: any): boolean { return p?.supportConditional === true; }
+/** 'none' = không có ghi chú; 'conditional' = chính sách có điều kiện (cờ); còn lại 'note'. */
+export type SupportNoteKind = 'none' | 'conditional' | 'note';
+export function supportNoteKind(p: any): SupportNoteKind { if (!supportNoteOf(p).trim()) return 'none'; return hasSupportCondition(p) ? 'conditional' : 'note'; }
 
 export const validPct = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
 
@@ -131,7 +135,8 @@ export function excelSupportPctFields(
 export function projectLabelWithPct(p: any, _bans?: unknown): string {
   const name = String(p?.name ?? '');
   const e = effectiveSupportPct(p);
-  if (e) return `${name} · Hỗ trợ MKT ${fmtPct(e.pct)}${hasSupportCondition(p) ? ' (có điều kiện)' : ''}`;
+  const kind = supportNoteKind(p);
+  if (e) return `${name} · Hỗ trợ MKT ${fmtPct(e.pct)}${kind === 'conditional' ? ' (có điều kiện)' : kind === 'note' ? ' (có ghi chú)' : ''}`;
   const n = supportNoteOf(p).trim();
   return n && fold(n) === 'khong co' ? `${name} · Không hỗ trợ MKT` : name;
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { effectiveSupportPct, projectLabelWithPct, pushPctHistory, validPct, banOfProject, pctAtCutoff, baseSupportPctAtPeriod, excelSupportPctFields, EXCEL_PCT_COL, EXCEL_PCT_NOTE_COL, EXCEL_PCT_FALLBACK_NOTE, EXCEL_SUPPORT_NOTE_COL, supportNoteOf, hasSupportCondition, SUPPORT_NOTE_MAX, SUPPORT_V2_FROM } from '../lib/vnext/supportPct';
+import { effectiveSupportPct, projectLabelWithPct, pushPctHistory, validPct, banOfProject, pctAtCutoff, baseSupportPctAtPeriod, excelSupportPctFields, EXCEL_PCT_COL, EXCEL_PCT_NOTE_COL, EXCEL_PCT_FALLBACK_NOTE, EXCEL_SUPPORT_NOTE_COL, supportNoteOf, hasSupportCondition, supportNoteKind, SUPPORT_NOTE_MAX, SUPPORT_V2_FROM } from '../lib/vnext/supportPct';
 import { periodEndIso } from '../lib/vnext/period';
 import { isBanKdManager, isBanKdDeputy, isBanKdLeader } from '../src/lib/orgPermissions';
 import { vnDefaultPerms } from '../lib/vnext/featureRegistry';
@@ -19,18 +19,24 @@ describe('Tỉ lệ hỗ trợ MKT', () => {
     expect(supportNoteOf({ supportNote: 5 })).toBe(''); expect(supportNoteOf(null)).toBe('');
     expect(supportNoteOf({ supportNote: 'x'.repeat(3000) }).length).toBe(SUPPORT_NOTE_MAX);
     expect(supportNoteOf({ supportNote: 'a\nb' })).toBe('a\nb');
-    expect(hasSupportCondition({ supportNote: 'Không có' })).toBe(false);
-    expect(hasSupportCondition({ supportNote: ' khong co ' })).toBe(false);
-    expect(hasSupportCondition({ supportNote: 'KHÔNG CÓ' })).toBe(false);
-    expect(hasSupportCondition({ supportNote: '' })).toBe(false);
-    expect(hasSupportCondition({})).toBe(false);
-    expect(hasSupportCondition({ supportNote: 'Từ 10 căn' })).toBe(true);
+    expect(hasSupportCondition({ supportNote: 'Từ 10 căn' })).toBe(false); // không suy luận theo nội dung
+    expect(hasSupportCondition({ supportNote: 'Từ 10 căn', supportConditional: true })).toBe(true);
+    expect(hasSupportCondition({ supportConditional: 'true' })).toBe(false);
+    expect(hasSupportCondition({})).toBe(false); expect(hasSupportCondition(null)).toBe(false);
+  });
+  it('supportNoteKind', () => {
+    expect(supportNoteKind({})).toBe('none'); expect(supportNoteKind({ supportNote: '  ' })).toBe('none');
+    expect(supportNoteKind({ supportNote: 'Chưa có core team', supportConditional: false })).toBe('note');
+    expect(supportNoteKind({ supportNote: 'Không có' })).toBe('note');
+    expect(supportNoteKind({ supportNote: 'Đạt 10 căn', supportConditional: true })).toBe('conditional');
+    expect(supportNoteKind({ supportConditional: true })).toBe('none');
   });
   it('nhãn ô chọn dự án', () => {
     expect(projectLabelWithPct({ name: 'Dự án X', banKdId: 'B1' }, bans)).toBe('Dự án X');
     expect(projectLabelWithPct({ name: 'Dự án Y', supportPct: 12.5 }, bans)).toBe('Dự án Y · Hỗ trợ MKT 12,5%');
-    expect(projectLabelWithPct({ name: 'Dự án Y', supportPct: 80, supportNote: 'Đạt 10 căn' })).toBe('Dự án Y · Hỗ trợ MKT 80% (có điều kiện)');
-    expect(projectLabelWithPct({ name: 'Dự án Y', supportPct: 80, supportNote: 'Không có' })).toBe('Dự án Y · Hỗ trợ MKT 80%');
+    expect(projectLabelWithPct({ name: 'Dự án Y', supportPct: 80, supportNote: 'Đạt 10 căn', supportConditional: true })).toBe('Dự án Y · Hỗ trợ MKT 80% (có điều kiện)');
+    expect(projectLabelWithPct({ name: 'Dự án Y', supportPct: 80, supportNote: 'Đạt 10 căn' })).toBe('Dự án Y · Hỗ trợ MKT 80% (có ghi chú)');
+    expect(projectLabelWithPct({ name: 'Dự án Y', supportPct: 80, supportNote: 'Không có' })).toBe('Dự án Y · Hỗ trợ MKT 80% (có ghi chú)');
     expect(projectLabelWithPct({ name: 'Dự án Z', supportNote: 'Không có' })).toBe('Dự án Z · Không hỗ trợ MKT');
     expect(projectLabelWithPct({ name: 'Dự án Z', supportNote: 'Chờ chính sách' })).toBe('Dự án Z');
   });

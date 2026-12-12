@@ -1,6 +1,7 @@
 /** MC-6 — modal Super Admin: thêm / sửa / xoá đăng ký NS của user (dùng trong TeamBudget). */
 import React, { useEffect, useMemo, useState } from 'react';
 import { Btn, Field, Input, Modal, MoneyInput, SearchSelect, fmt } from './ui';
+import { SupportNoteInline } from './SupportNote';
 import { type VCtx, projectName, userName, uidOf } from './ctx';
 import { nsLineId, isNsLinePaid, type NsLine } from '../../lib/vnext/budget';
 import { periodLabel } from '../../lib/vnext/period';
@@ -46,7 +47,7 @@ export function SaAddModal({ c, teamId, period, lines, projectOpts, onClose, toa
       <div className="space-y-3" data-testid="vn-sa-ns-add-modal">
         <div className="text-[12px] text-[var(--mh-text-2)]">{periodLabel(period)}</div>
         <Field label="User (thành viên Phòng)"><SearchSelect value={uid} onChange={setUid} options={userOpts} className="w-full" /></Field>
-        <Field label="Dự án"><SearchSelect value={pid} onChange={setPid} options={projectOpts} className="w-full" /></Field>
+        <Field label="Dự án"><SearchSelect value={pid} onChange={setPid} options={projectOpts} className="w-full" /><SupportNoteInline c={c} projectId={pid} period={period} showAlways /></Field>
         <Field label="Số tiền (đ)"><MoneyInput value={amt} onChange={setAmt} /></Field>
         <Field label="Lý do (bắt buộc, ≥ 3 ký tự)"><Input value={reason} onChange={(e: any) => setReason(e.target.value)} data-testid="vn-sa-ns-reason" /></Field>
         <Notify v={notify} set={setNotify} />
@@ -161,7 +162,7 @@ export function SaEditModal({ c, line, status, paid, projectOpts, onClose, toast
       <div className="space-y-3" data-testid="vn-sa-ns-edit-modal">
         <p className="text-[12px] text-[var(--mh-text-2)]">Bước 1/2 — Sau khi bấm «Lưu và xác nhận», hệ thống xem trước ảnh hưởng rồi hỏi xác nhận trước khi ghi.</p>
         <div className="text-[13px]"><b>{line.ownerName || userName(c, line.ownerUid)}</b> · {periodLabel(line.period)}</div>
-        <Field label="Dự án"><SearchSelect value={pid} onChange={setPid} options={projectOpts} className="w-full" /></Field>
+        <Field label="Dự án"><SearchSelect value={pid} onChange={setPid} options={projectOpts} className="w-full" /><SupportNoteInline c={c} projectId={pid} period={line.period} showAlways /></Field>
         {pid !== line.projectId && <div className="text-[12px] text-[var(--mh-warn)]">Đổi dự án = tạo dòng mới ở dự án mới và xoá mềm dòng cũ.</div>}
         <Field label="Số tiền (đ)"><MoneyInput value={amt} onChange={setAmt} /></Field>
         {reappr && pid === line.projectId && <div className="text-[12px] text-[var(--mh-warn)]" data-testid="vn-sa-ns-reappr-warn">Khoản này đã được duyệt hỗ trợ — sửa sẽ chuyển sang «Cần duyệt lại».</div>}

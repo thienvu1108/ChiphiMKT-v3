@@ -36,6 +36,13 @@ function PctTd({ c, pid, period }: { c: VCtx; pid: string; period: string }) {
   return <Td r className="whitespace-nowrap" data-testid="vn-pct-cell">{e ? <span title={tip}>{fmtPct(e.pct)}{e.fallback === 'current' ? <span className="text-[10px] text-[var(--mh-text-3)] ml-0.5">*</span> : null}</span> : <span className="text-[var(--mh-text-3)]">—</span>}<PctNoteBtn project={proj} period={period} /></Td>;
 }
 
+/** Thẻ mobile: dòng «Tỉ lệ hỗ trợ MKT» (cùng logic PctTd desktop) + nút «i» ghi chú (PctNoteBtn). */
+export function MobilePct({ c, pid, period }: { c: VCtx; pid: string; period: string }) {
+  const proj = c.projects.find((p) => p.id === pid);
+  const e = baseSupportPctAtPeriod(proj, c.banKds || [], period);
+  return <div className="text-[12px] text-[var(--mh-text-2)]" data-testid="vn-pct-mobile">Tỉ lệ hỗ trợ MKT: {e ? <b>{fmtPct(e.pct)}{e.fallback === 'current' ? <span className="text-[10px] text-[var(--mh-text-3)] ml-0.5">*</span> : null}</b> : '—'}<PctNoteBtn project={proj} period={period} /></div>;
+}
+
 /** Khung đăng ký / sửa NS: CHỈ theo «Thời gian MỞ» (vnLocks/current) + khoá kỳ đã qua; Super Admin luôn mở (giống rules vnOpen). */
 export const windowOpenFor = (c: VCtx, period: string, kind: 'nsCreate' | 'nsEdit' = 'nsCreate') => !lockBlock(c.role, kind, period);
 
@@ -175,6 +182,7 @@ export function MyRegistration({ c, period, lines, linesLoaded = true }: { c: VC
               return (
                 <div key={l.id} className="rounded-xl border border-[var(--mh-border,var(--mh-border))] bg-[var(--mh-surface,#fff)] p-3 space-y-1.5">
                   <div className="flex items-start gap-2"><div className="font-semibold text-[14px] flex-1 min-w-0 truncate">{projectName(c, l.projectId)}</div><SupportBadge status={st(l)} /></div>
+                  <MobilePct c={c} pid={l.projectId} period={period} />
                   <div className="text-[18px] font-bold tabular-nums">{edit[l.id] != null ? <MoneyInput value={edit[l.id]} onChange={(v: number) => setEdit({ ...edit, [l.id]: v })} className="w-full" /> : <>{fmt(l.amount)} đ</>}</div>
                   <div className="text-[11px] text-[var(--mh-text-2,var(--mh-text-2))]" data-testid="vn-line-pay">TK nhận: {edit[l.id] != null ? <PaySelect value={editPay[l.id] || l.payAccount?.id || ''} onChange={(v) => setEditPay({ ...editPay, [l.id]: v })} testId="vn-edit-pay" /> : (l.payAccount ? snapLabel(l.payAccount) : defAcc ? snapLabel(snapOf(defAcc)) + ' (mặc định)' : '—')}</div>
                   {showCoImpl && <div className="text-[11px] text-[var(--mh-text-2)]" data-testid="vn-line-coimpl">Người cùng triển khai: {edit[l.id] != null ? <Input value={editCo[l.id] ?? l.coImplementer ?? ''} onChange={(e: any) => setEditCo({ ...editCo, [l.id]: e.target.value })} placeholder="Họ và tên" className="mt-1 h-8" /> : (l.coImplementer || '—')}</div>}

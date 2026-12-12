@@ -9,7 +9,8 @@ import { collection, doc, updateDoc, addDoc, onSnapshot, runTransaction, writeBa
 import { unassignedProjects, isProjectUnassigned } from '../../lib/vnext/banProjects';
 import { Card, Btn, Badge, Th, Td, Field, Input, Modal, Empty, SearchSelect, vnTime, useToast } from './ui';
 import { type VCtx, isAdm, vnCan, uidOf } from './ctx';
-import { effectiveSupportPct, fmtPct, pushPctHistory, validPct, banOfProject, hasSupportCondition, supportNoteOf, projectLabelWithPct, SUPPORT_NOTE_MAX } from '../../lib/vnext/supportPct';
+import { effectiveSupportPct, fmtPct, pushPctHistory, validPct, banOfProject, supportNoteKind, supportNoteOf, projectLabelWithPct, SUPPORT_NOTE_MAX } from '../../lib/vnext/supportPct';
+import { NoteKindBadge } from './SupportNote';
 import { isBanKdLeader, isBanKdDeputy } from '../lib/orgPermissions';
 import { planSetDeputy, planUnsetDeputy, planExclusiveSetDeputy, planLeaderSync, authUidOf, isDeputyOf, userLeadsBan } from '../lib/banRoleSync';
 
@@ -189,7 +190,7 @@ export function BanProjectsPanel({ c, ban }: { c: VCtx; ban: any }) {
                 <Td><div className="font-medium">{p.name}</div><div className="sm:hidden text-[11px] text-[var(--mh-text-3)]">{p.region || ''}</div></Td>
                 <Td className="text-[12px]">{cdtNameOf(p, cdts) || '—'}</Td>
                 <Td className="hidden sm:table-cell text-[12px]">{p.region || '—'}</Td>
-                <Td r>{e ? fmtPct(e.pct) : '—'}{hasSupportCondition(p) && <div><Badge c="warn">Có điều kiện</Badge></div>}</Td>
+                <Td r>{e ? fmtPct(e.pct) : '—'}<div><NoteKindBadge p={p} /></div></Td>
                 <Td r className="whitespace-nowrap">{editable(p) && <><Btn small onClick={() => setForm({ id: p.id, name: p.name || '', cdtId: p.cdtId || '', region: p.region || '', type: p.type || '' })}>Sửa</Btn> <Btn small danger disabled={busy} onClick={() => unassign(p)}>Gỡ khỏi Ban</Btn></>}</Td>
               </tr>); })}
           </tbody></table></div>
@@ -229,8 +230,7 @@ const fmtMoneyOld = (x: any) => (typeof x === 'number' && Number.isFinite(x) ? x
 export function SupportNoteBox({ p }: { p: any }) {
   const note = supportNoteOf(p);
   if (!note.trim()) return <span>—</span>;
-  const cond = hasSupportCondition(p);
-  return <div className={`rounded-md px-2 py-1 text-[12px] ${cond ? 'bg-[#FEF9C3] text-[#713F12]' : 'bg-[var(--mh-surface-2)] text-[var(--mh-text-2)]'}`} style={{ whiteSpace: 'pre-line' }} data-testid="vn-ban-policy-note">{note}</div>;
+  return <div className="rounded-md bg-[#FEF9C3] px-2 py-1 text-[12px] text-[#713F12]" style={{ whiteSpace: 'pre-line' }} data-testid="vn-ban-policy-note">{note}</div>;
 }
 
 /** Tab «Tỉ lệ hỗ trợ MKT»: % hỗ trợ MKT + ghi chú theo từng dự án. */
@@ -240,7 +240,7 @@ export function BanSupportPctPanel({ c, ban }: { c: VCtx; ban: any }) {
   const can = (role.admin || role.manager) && vnCan(c, 'vn.bankd.support_pct_edit');
   const list = useMemo(() => (ban ? banProjects(c, ban) : []).sort((a, b) => String(a.name).localeCompare(String(b.name), 'vi')), [c.projects, ban]);
   const [hist, setHist] = useState(false);
-  const [pol, setPol] = useState<{ p: any; pct: string; note: string } | null>(null);
+  const [pol, setPol] = useState<{ p: any; pct: string; note: string; cond: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   if (!ban) return <Card className="p-5 text-[13px]">Chưa chọn Ban KD.</Card>;
   const savePolicy = async () => {
@@ -252,10 +252,11 @@ export function BanSupportPctPanel({ c, ban }: { c: VCtx; ban: any }) {
     const note = pol.note.trimEnd();
     const oldNote = supportNoteOf(p);
     const oldPct = validPct(p.supportPct) ? p.supportPct : null;
-    const histNote = [`${oldPct == null ? 'chưa đặt' : fmtPct(oldPct)}→${pct == null ? 'chưa đặt' : fmtPct(pct)}`, oldNote !== note ? 'Ghi chú: đổi' : ''].filter(Boolean).join(' · ');
+    const oldCond = p.supportConditional === true;
+    const histNote = [`${oldPct == null ? 'chưa đặt' : fmtPct(oldPct)}→${pct == null ? 'chưa đặt' : fmtPct(pct)}`, oldNote !== note ? 'Ghi chú: đổi' : '', oldCond !== pol.cond ? `Có điều kiện: ${oldCond ? 'có' : 'không'}→${pol.cond ? 'có' : 'không'}` : ''].filter(Boolean).join(' · ');
     setSaving(true);
     try {
-      await updateDoc(doc(c.db, 'projects', p.id), { supportPct: pct, supportNote: note,
+      await updateDoc(doc(c.db, 'projects', p.id), { supportPct: pct, supportNote: note, supportConditional: pol.cond,
         supportPctHistory: pushPctHistory(p.supportPctHistory, { at: new Date().toISOString(), byUid: c.uid, byName: c.name, from: oldPct, to: pct, scope: 'project', note: histNote, ...(oldNote !== note ? { noteFrom: oldNote.slice(0, 300), noteTo: note.slice(0, 300) } : {}) }),
         updatedAt: new Date().toISOString(), updatedBy: c.uid });
       setPol(null); toast('Đã lưu mức hỗ trợ MKT'); banNotify(c, ban, `Mức hỗ trợ MKT đổi: ${p.name}`, histNote);
@@ -267,7 +268,7 @@ export function BanSupportPctPanel({ c, ban }: { c: VCtx; ban: any }) {
     ...list.flatMap((p) => (Array.isArray(p.supportPctHistory) ? p.supportPctHistory.map((x: any) => ({ ...x, what: p.name })) : [])),
   ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const show = (v: any) => (validPct(v) ? fmtPct(v) : '—');
-  const prev = pol ? { supportPct: toPct(pol.pct) === 'bad' ? null : toPct(pol.pct), supportNote: pol.note, name: pol.p.name } : null;
+  const prev = pol ? { supportPct: toPct(pol.pct) === 'bad' ? null : toPct(pol.pct), supportNote: pol.note, supportConditional: pol.cond, name: pol.p.name } : null;
 
   return (
     <div className="space-y-3" data-testid="vn-ban-pct">
@@ -285,9 +286,9 @@ export function BanSupportPctPanel({ c, ban }: { c: VCtx; ban: any }) {
             {list.map((p) => { const e = effectiveSupportPct(p); return (
               <tr key={p.id} data-testid="vn-ban-policy-row">
                 <Td className="font-medium">{p.name}</Td>
-                <Td r>{e ? <b>{fmtPct(e.pct)}</b> : '—'}{hasSupportCondition(p) && <div><Badge c="warn">Có điều kiện</Badge></div>}</Td>
+                <Td r>{e ? <b>{fmtPct(e.pct)}</b> : '—'}<div><NoteKindBadge p={p} /></div></Td>
                 <Td className="max-w-[420px]"><SupportNoteBox p={p} /></Td>
-                <Td r className="whitespace-nowrap">{can && <Btn small onClick={() => setPol({ p, pct: validPct(p.supportPct) ? String(p.supportPct) : '', note: supportNoteOf(p) })} data-testid="vn-ban-policy-edit">Sửa</Btn>}</Td>
+                <Td r className="whitespace-nowrap">{can && <Btn small onClick={() => setPol({ p, pct: validPct(p.supportPct) ? String(p.supportPct) : '', note: supportNoteOf(p), cond: p.supportConditional === true })} data-testid="vn-ban-policy-edit">Sửa</Btn>}</Td>
               </tr>); })}
           </tbody></table></div>
         )}
@@ -296,9 +297,11 @@ export function BanSupportPctPanel({ c, ban }: { c: VCtx; ban: any }) {
         {pol && prev && <div className="space-y-3" data-testid="vn-ban-policy-form">
           <Field label="% hỗ trợ MKT — để trống = chưa đặt / không hỗ trợ"><Input value={pol.pct} onChange={(e: any) => setPol({ ...pol, pct: e.target.value })} inputMode="decimal" placeholder="VD: 80" data-testid="vn-pol-pct" /></Field>
           <Field label={`Ghi chú / điều kiện (${pol.note.length}/${SUPPORT_NOTE_MAX})`}><textarea className="w-full min-h-[96px] rounded-lg border border-[var(--mh-border)] p-2 text-[13px]" maxLength={SUPPORT_NOTE_MAX} value={pol.note} onChange={(e) => setPol({ ...pol, note: e.target.value })} data-testid="vn-pol-note" /></Field>
+          <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" checked={pol.cond} onChange={(e) => setPol({ ...pol, cond: e.target.checked })} data-testid="vn-pol-conditional" />Ghi chú là chính sách có điều kiện</label>
           <div className="rounded-lg border border-dashed border-[var(--mh-border)] p-2 space-y-1" data-testid="vn-pol-preview">
             <div className="text-[11px] font-semibold text-[var(--mh-text-3)]">Xem trước người dùng sẽ thấy</div>
-            <div className="text-[13px] font-medium">{projectLabelWithPct({ name: prev.name, supportPct: prev.supportPct, supportNote: prev.supportNote })}</div>
+            <div className="text-[13px] font-medium">{projectLabelWithPct({ name: prev.name, supportPct: prev.supportPct, supportNote: prev.supportNote, supportConditional: prev.supportConditional })}</div>
+            <div><NoteKindBadge p={prev} /></div>
             <SupportNoteBox p={prev} />
           </div>
         </div>}

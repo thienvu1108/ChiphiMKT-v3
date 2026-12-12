@@ -70,6 +70,14 @@ describe('Sửa Tỉ lệ hỗ trợ MKT theo quyền', () => {
     await seed((d) => setDoc(doc(d, 'rolePermissions/truong_ban_kd'), { role: 'truong_ban_kd', knownKeys: ['vn.bankd.support_pct_edit'], permissions: [] }));
     await assertFails(updateDoc(doc(db('tb'), 'projects/P1'), { supportNote: 'y' }));
   });
+  it('supportConditional: bool hợp lệ OK; không phải bool / không quyền bị chặn', async () => {
+    await assertSucceeds(updateDoc(doc(db('tb'), 'projects/P1'), { supportConditional: true }));
+    await assertSucceeds(updateDoc(doc(db('pb'), 'projects/P1'), { supportConditional: false, supportNote: 'x' }));
+    await assertFails(updateDoc(doc(db('tb'), 'projects/P1'), { supportConditional: 'true' }));
+    await assertFails(updateDoc(doc(db('tb'), 'projects/P1'), { supportConditional: 1 }));
+    await assertFails(updateDoc(doc(db('nv'), 'projects/P1'), { supportConditional: true }));
+    await assertFails(updateDoc(doc(db('tb2'), 'projects/P1'), { supportConditional: true }));
+  });
   it('supportNote: 2000 ký tự OK; 2001 ký tự / không phải chuỗi bị chặn', async () => {
     await assertSucceeds(updateDoc(doc(db('tb'), 'projects/P1'), { supportNote: 'a'.repeat(2000) }));
     await assertFails(updateDoc(doc(db('tb'), 'projects/P1'), { supportNote: 'a'.repeat(2001) }));
