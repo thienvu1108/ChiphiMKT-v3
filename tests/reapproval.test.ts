@@ -65,7 +65,7 @@ describe('Lịch sử', () => {
 });
 
 import { accountsOf, defaultAccount, accountForLine, snapOf, validateAccounts } from '../lib/vnext/kyc';
-import { policyOf } from '../lib/vnext/supportPct';
+import { effectiveSupportPct, legacyEffectiveSupportPct } from '../lib/vnext/supportPct';
 describe('Nhiều tài khoản nhận tiền', () => {
   const old: any = { uid: 'u', cccd: '001099012345', bankAccount: '0123456789', bankName: 'ACB', accountHolder: 'A' };
   it('dữ liệu cũ 1 TK = mặc định a1', () => { expect(accountsOf(old)).toEqual([{ id: 'a1', bankName: 'ACB', bankAccount: '0123456789', accountHolder: 'A' }]); expect(defaultAccount(old)?.id).toBe('a1'); });
@@ -86,10 +86,11 @@ describe('Nhiều tài khoản nhận tiền', () => {
     expect(validateAccounts([a('a1', '1234561'), a('a2', '1234562'), a('a3', '1234563'), a('a4', '1234564')])).toMatch(/Tối đa/);
   });
 });
-describe('Chính sách hỗ trợ dự án', () => {
-  it('tỉ lệ cũ = Base; Ban mặc định khi dự án chưa đặt', () => {
+describe('Mức hỗ trợ MKT dự án', () => {
+  it('mô hình mới chỉ đọc % riêng; legacy vẫn rơi về Ban', () => {
     const bans = [{ id: 'B', name: 'Ban', supportPct: 20 }];
-    expect(policyOf({ supportPct: 30, banKdId: 'B' }, bans)).toMatchObject({ base: 30, baseSource: 'project', bonus: null, cdt: '' });
-    expect(policyOf({ banKdId: 'B', supportBonusPct: 5, supportCdt: 'dai_ly', supportMaxPerSale: 1000, supportBonusCond: 'x' }, bans)).toEqual({ base: 20, baseSource: 'ban', bonus: 5, bonusCond: 'x', bonusTiers: [{ pct: 5, amount: null, minUnits: null, cond: 'x' }], maxPerSale: 1000, maxSource: 'project', cdt: 'dai_ly' });
+    expect(effectiveSupportPct({ supportPct: 30, banKdId: 'B' }, bans)).toEqual({ pct: 30, source: 'project' });
+    expect(effectiveSupportPct({ banKdId: 'B' }, bans)).toBeNull();
+    expect(legacyEffectiveSupportPct({ banKdId: 'B' }, bans)).toEqual({ pct: 20, source: 'ban' });
   });
 });

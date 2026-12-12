@@ -9,7 +9,7 @@ import { collection, doc, updateDoc, addDoc, onSnapshot, runTransaction, writeBa
 import { unassignedProjects, isProjectUnassigned } from '../../lib/vnext/banProjects';
 import { Card, Btn, Badge, Th, Td, Field, Input, Modal, Empty, SearchSelect, vnTime, useToast } from './ui';
 import { type VCtx, isAdm, vnCan, uidOf } from './ctx';
-import { effectiveSupportPct, fmtPct, pushPctHistory, validPct, banOfProject, policyOf, CDT_LABEL, MAX_LABEL, validMax, type SupportCdt, type BonusTier, parseBonusTiers, fmtTiers, fmtTierCond, fmtTierValue, MAX_BONUS_TIERS } from '../../lib/vnext/supportPct';
+import { effectiveSupportPct, fmtPct, pushPctHistory, validPct, banOfProject, hasSupportCondition, supportNoteOf, projectLabelWithPct, SUPPORT_NOTE_MAX } from '../../lib/vnext/supportPct';
 import { isBanKdLeader, isBanKdDeputy } from '../lib/orgPermissions';
 import { planSetDeputy, planUnsetDeputy, planExclusiveSetDeputy, planLeaderSync, authUidOf, isDeputyOf, userLeadsBan } from '../lib/banRoleSync';
 
@@ -184,12 +184,12 @@ export function BanProjectsPanel({ c, ban }: { c: VCtx; ban: any }) {
         {!can && <div className="px-4 py-2 text-[12px] text-[var(--mh-text-3)]">Chỉ Trưởng Ban / Phó Ban / Admin được thêm, sửa, gỡ dự án khỏi Ban.</div>}
         {!list.length ? <Empty>Ban chưa có dự án</Empty> : (
           <div className="overflow-x-auto"><table data-mh-responsive className="w-full"><thead><tr><Th>Dự án</Th><Th>CĐT</Th><Th className="hidden sm:table-cell">Khu vực</Th><Th r>Hỗ trợ MKT</Th><Th></Th></tr></thead><tbody>
-            {list.map((p) => { const e = effectiveSupportPct(p, c.banKds); return (
+            {list.map((p) => { const e = effectiveSupportPct(p); return (
               <tr key={p.id}>
                 <Td><div className="font-medium">{p.name}</div><div className="sm:hidden text-[11px] text-[var(--mh-text-3)]">{p.region || ''}</div></Td>
                 <Td className="text-[12px]">{cdtNameOf(p, cdts) || '—'}</Td>
                 <Td className="hidden sm:table-cell text-[12px]">{p.region || '—'}</Td>
-                <Td r>{e ? <>{fmtPct(e.pct)}{e.source === 'ban' && <div className="text-[10px] text-[var(--mh-text-3)]">theo Ban</div>}</> : '—'}</Td>
+                <Td r>{e ? fmtPct(e.pct) : '—'}{hasSupportCondition(p) && <div><Badge c="warn">Có điều kiện</Badge></div>}</Td>
                 <Td r className="whitespace-nowrap">{editable(p) && <><Btn small onClick={() => setForm({ id: p.id, name: p.name || '', cdtId: p.cdtId || '', region: p.region || '', type: p.type || '' })}>Sửa</Btn> <Btn small danger disabled={busy} onClick={() => unassign(p)}>Gỡ khỏi Ban</Btn></>}</Td>
               </tr>); })}
           </tbody></table></div>
@@ -222,128 +222,90 @@ export function BanProjectsPanel({ c, ban }: { c: VCtx; ban: any }) {
   );
 }
 
-const tierRow = (t: BonusTier) => ({ pct: t.pct != null ? String(t.pct) : '', amount: t.amount != null ? String(t.amount) : '', minUnits: t.minUnits != null ? String(t.minUnits) : '', cond: t.cond });
-const emptyTier = () => ({ pct: '', amount: '', minUnits: '', cond: '' });
-export function TierList({ tiers }: { tiers: BonusTier[] }) {
-  if (!tiers.length) return <span>—</span>;
-  return <div className="space-y-0.5" data-testid="vn-tier-list">{tiers.map((t, i) => <div key={i}><b>M{i + 1}: {fmtTierValue(t)}</b>{fmtTierCond(t) && <span className="text-[var(--mh-text-2)] whitespace-pre-wrap"> — {fmtTierCond(t)}</span>}</div>)}</div>;
+const toPct = (s: string): number | null | 'bad' => { const t = s.trim().replace(',', '.'); if (!t) return null; const n = Number(t); return validPct(n) ? n : 'bad'; };
+const fmtMoneyOld = (x: any) => (typeof x === 'number' && Number.isFinite(x) ? x.toLocaleString('vi-VN') + ' đ' : '—');
+
+/** Ô ghi chú theo mockup: nền vàng nhạt; «Không có» nền xám; trống «—». Hiển thị NGUYÊN VĂN, giữ xuống dòng. */
+export function SupportNoteBox({ p }: { p: any }) {
+  const note = supportNoteOf(p);
+  if (!note.trim()) return <span>—</span>;
+  const cond = hasSupportCondition(p);
+  return <div className={`rounded-md px-2 py-1 text-[12px] ${cond ? 'bg-[#FEF9C3] text-[#713F12]' : 'bg-[var(--mh-surface-2)] text-[var(--mh-text-2)]'}`} style={{ whiteSpace: 'pre-line' }} data-testid="vn-ban-policy-note">{note}</div>;
 }
 
-const toPct = (s: string): number | null | 'bad' => { const t = s.trim().replace(',', '.'); if (!t) return null; const n = Number(t); return validPct(n) ? n : 'bad'; };
-
-/** Tab «Tỉ lệ hỗ trợ MKT». */
+/** Tab «Tỉ lệ hỗ trợ MKT»: % hỗ trợ MKT + ghi chú theo từng dự án. */
 export function BanSupportPctPanel({ c, ban }: { c: VCtx; ban: any }) {
   const { toast, node } = useToast();
   const role = useBanRole(c, ban);
   const can = (role.admin || role.manager) && vnCan(c, 'vn.bankd.support_pct_edit');
   const list = useMemo(() => (ban ? banProjects(c, ban) : []).sort((a, b) => String(a.name).localeCompare(String(b.name), 'vi')), [c.projects, ban]);
-  const [def, setDef] = useState<string>(validPct(ban?.supportPct) ? String(ban.supportPct) : '');
-  const [defMax, setDefMax] = useState<string>(validMax(ban?.supportMaxPerSale) ? String(ban.supportMaxPerSale) : '');
-  const [edit, setEdit] = useState<Record<string, string>>({});
   const [hist, setHist] = useState(false);
-  const [pol, setPol] = useState<any>(null);
+  const [pol, setPol] = useState<{ p: any; pct: string; note: string } | null>(null);
+  const [saving, setSaving] = useState(false);
   if (!ban) return <Card className="p-5 text-[13px]">Chưa chọn Ban KD.</Card>;
   const savePolicy = async () => {
-    const p = pol.p; const base = toPct(pol.base);
-    if (base === 'bad') return toast('Tỉ lệ phải từ 0 đến 100', 'err');
+    if (!pol || saving) return;
+    const p = pol.p; const pct = toPct(pol.pct);
+    if (pct === 'bad') return toast('% hỗ trợ MKT phải từ 0 đến 100', 'err');
+    if (pol.note.length > SUPPORT_NOTE_MAX) return toast(`Ghi chú tối đa ${SUPPORT_NOTE_MAX} ký tự`, 'err');
     if (!role.admin && p.banKdId !== ban.id) return toast('Dự án chưa gắn mã Ban (dữ liệu cũ) — nhờ Admin sửa', 'err');
-    const max = pol.max === '' ? null : Number(pol.max);
-    if (max != null && !(Number.isFinite(max) && max >= 0 && max < 1e11)) return toast(MAX_LABEL + ' không hợp lệ', 'err');
-    const parsed = parseBonusTiers(pol.tiers);
-    if ('error' in parsed) return toast(parsed.error, 'err');
-    const tiers = parsed.tiers;
-    if (!['', 'dai_ly', 'khong'].includes(pol.cdt || '')) return toast('CĐT hỗ trợ không hợp lệ', 'err');
-    const old = policyOf(p, c.banKds);
-    const oldT = fmtTiers(old.bonusTiers), newT = fmtTiers(tiers);
-    const note = [`Base ${validPct(p.supportPct) ? fmtPct(p.supportPct) : 'theo Ban'}→${base == null ? 'theo Ban' : fmtPct(base)}`, oldT !== newT ? `Bonus ${oldT}→${newT}` : '',
-      `CĐT ${CDT_LABEL[old.cdt]}→${CDT_LABEL[pol.cdt as SupportCdt]}`, JSON.stringify(old.bonusTiers) !== JSON.stringify(tiers) && oldT === newT ? 'Điều kiện Bonus: đổi' : ''].filter(Boolean).join(' · ');
+    const note = pol.note.trimEnd();
+    const oldNote = supportNoteOf(p);
+    const oldPct = validPct(p.supportPct) ? p.supportPct : null;
+    const histNote = [`${oldPct == null ? 'chưa đặt' : fmtPct(oldPct)}→${pct == null ? 'chưa đặt' : fmtPct(pct)}`, oldNote !== note ? 'Ghi chú: đổi' : ''].filter(Boolean).join(' · ');
+    setSaving(true);
     try {
-      // Mức 1 ghi kèm vào supportBonusPct/supportBonusCond để màn hình cũ vẫn đọc được.
-      await updateDoc(doc(c.db, 'projects', p.id), { supportPct: base, supportBonusTiers: tiers, supportBonusPct: tiers[0]?.pct ?? null, supportBonusCond: tiers[0] ? fmtTierCond(tiers[0]).slice(0, 1000) : '', supportMaxPerSale: max, supportCdt: pol.cdt,
-        supportPctHistory: pushPctHistory(p.supportPctHistory, { ...h(p.supportPct, base, 'project'), note }), updatedAt: new Date().toISOString(), updatedBy: c.uid });
-      setPol(null); toast('Đã lưu chính sách hỗ trợ'); banNotify(c, ban, `Chính sách hỗ trợ đổi: ${p.name}`, note);
+      await updateDoc(doc(c.db, 'projects', p.id), { supportPct: pct, supportNote: note,
+        supportPctHistory: pushPctHistory(p.supportPctHistory, { at: new Date().toISOString(), byUid: c.uid, byName: c.name, from: oldPct, to: pct, scope: 'project', note: histNote, ...(oldNote !== note ? { noteFrom: oldNote.slice(0, 300), noteTo: note.slice(0, 300) } : {}) }),
+        updatedAt: new Date().toISOString(), updatedBy: c.uid });
+      setPol(null); toast('Đã lưu mức hỗ trợ MKT'); banNotify(c, ban, `Mức hỗ trợ MKT đổi: ${p.name}`, histNote);
     } catch (e: any) { toast('Không lưu được: ' + (e?.code || e?.message), 'err'); }
-  };
-  const h = (from: any, to: number | null, scope: 'ban' | 'project') => ({ at: new Date().toISOString(), byUid: c.uid, byName: c.name, from: validPct(from) ? from : null, to, scope });
-
-  const saveDefault = async () => {
-    const v = toPct(def); if (v === 'bad') return toast('Tỉ lệ phải từ 0 đến 100', 'err');
-    try { await updateDoc(doc(c.db, 'ban_kd', ban.id), { supportPct: v, supportPctHistory: pushPctHistory(ban.supportPctHistory, h(ban.supportPct, v, 'ban')), updatedAt: new Date().toISOString() }); toast('Đã lưu tỉ lệ chung của Ban'); }
-    catch (e: any) { toast('Không lưu được: ' + (e?.code || e?.message), 'err'); }
-  };
-  const saveDefaultMax = async () => {
-    const v = defMax === '' ? null : Number(defMax);
-    if (v != null && !validMax(v)) return toast(MAX_LABEL + ' không hợp lệ', 'err');
-    const fm = (x: any) => (validMax(x) ? x.toLocaleString('vi-VN') + ' đ' : '—');
-    try { await updateDoc(doc(c.db, 'ban_kd', ban.id), { supportMaxPerSale: v, supportPctHistory: pushPctHistory(ban.supportPctHistory, { at: new Date().toISOString(), byUid: c.uid, byName: c.name, from: validMax(ban.supportMaxPerSale) ? ban.supportMaxPerSale : null, to: v, scope: 'ban', kind: 'max', note: `${MAX_LABEL} chung: ${fm(ban.supportMaxPerSale)}→${fm(v)}` }), updatedAt: new Date().toISOString() }); toast('Đã lưu mức Max chung của Ban'); }
-    catch (e: any) { toast('Không lưu được: ' + (e?.code || e?.message), 'err'); }
-  };
-  const saveProject = async (p: any, raw: string) => {
-    const v = toPct(raw); if (v === 'bad') return toast('Tỉ lệ phải từ 0 đến 100', 'err');
-    if (!role.admin && p.banKdId !== ban.id) return toast('Dự án chưa gắn mã Ban (dữ liệu cũ) — nhờ Admin sửa', 'err');
-    try { await updateDoc(doc(c.db, 'projects', p.id), { supportPct: v, supportPctHistory: pushPctHistory(p.supportPctHistory, { ...h(p.supportPct, v, 'project') }), updatedAt: new Date().toISOString(), updatedBy: c.uid }); setEdit((e) => { const n = { ...e }; delete n[p.id]; return n; }); toast(v == null ? 'Đã bỏ tỉ lệ riêng (theo Ban)' : 'Đã lưu tỉ lệ riêng'); }
-    catch (e: any) { toast('Không lưu được: ' + (e?.code || e?.message), 'err'); }
+    finally { setSaving(false); }
   };
   const history = [
-    ...(Array.isArray(ban.supportPctHistory) ? ban.supportPctHistory.map((x: any) => ({ ...x, what: x.kind === 'max' ? 'Max / 1 sale chung của Ban' : 'Tỉ lệ chung của Ban' })) : []),
+    ...(Array.isArray(ban.supportPctHistory) ? ban.supportPctHistory.map((x: any) => ({ ...x, what: x.kind === 'max' ? 'Max / 1 sale chung của Ban (cũ)' : 'Tỉ lệ chung của Ban (cũ)' })) : []),
     ...list.flatMap((p) => (Array.isArray(p.supportPctHistory) ? p.supportPctHistory.map((x: any) => ({ ...x, what: p.name })) : [])),
   ].sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const show = (v: any) => (validPct(v) ? fmtPct(v) : '—');
+  const prev = pol ? { supportPct: toPct(pol.pct) === 'bad' ? null : toPct(pol.pct), supportNote: pol.note, name: pol.p.name } : null;
 
   return (
     <div className="space-y-3" data-testid="vn-ban-pct">
-      <Card className="p-4 space-y-2">
-        <div className="font-semibold text-[14px]">Tỉ lệ hỗ trợ MKT · Ban {ban.name}</div>
-        <div className="text-[12px] text-[var(--mh-text-2)]">Tỉ lệ chung áp cho mọi dự án của Ban; dự án có mức riêng thì dùng mức riêng. Tỉ lệ hiện cạnh tên dự án khi Đăng ký MKT. Để trống = chưa đặt.</div>
-        <div className="grid grid-cols-[1fr_auto] sm:grid-cols-[200px_auto_auto] gap-2 items-end">
-          <Field label="Tỉ lệ chung (%)"><Input value={def} onChange={(e: any) => setDef(e.target.value)} disabled={!can} inputMode="decimal" placeholder="VD: 30" data-testid="vn-ban-pct-default" /></Field>
-          {can && <Btn primary onClick={saveDefault}>Lưu tỉ lệ chung</Btn>}
+      <Card>
+        <div className="px-4 py-3 flex items-center gap-2 border-b border-[var(--mh-border)]">
+          <div className="flex-1">
+            <div className="font-semibold text-[14px]">Mức hỗ trợ MKT theo dự án · Ban {ban.name}</div>
+            <div className="text-[12px] text-[var(--mh-text-2)]">% hỗ trợ MKT và ghi chú theo từng dự án (theo file chính sách). Áp dụng từ kỳ 12/2026; kỳ trước giữ tỉ lệ cũ.</div>
+          </div>
           <Btn onClick={() => setHist(true)}>Lịch sử</Btn>
         </div>
-        {!can && <div className="text-[12px] text-[var(--mh-text-3)]">Chỉ Trưởng Ban / Phó Ban / Admin được đặt tỉ lệ.</div>}
-      </Card>
-      <Card>
-        <div className="px-4 py-3 font-semibold text-[14px] border-b border-[var(--mh-border)]">Chính sách hỗ trợ theo dự án</div>
+        {!can && <div className="px-4 py-2 text-[12px] text-[var(--mh-text-3)]">Chỉ Trưởng Ban / Phó Ban / Admin được đặt mức hỗ trợ.</div>}
         {!list.length ? <Empty>Ban chưa có dự án</Empty> : (
-          <div className="overflow-x-auto"><table data-mh-responsive className="w-full" data-testid="vn-ban-policy-table"><thead><tr><Th>Dự án</Th><Th r>Base</Th><Th>Mức Bonus & điều kiện</Th><Th>CĐT hỗ trợ</Th><Th></Th></tr></thead><tbody>
-            {list.map((p) => { const po = policyOf(p, c.banKds); return (
+          <div className="overflow-x-auto"><table data-mh-responsive className="w-full" data-testid="vn-ban-policy-table"><thead><tr><Th>Dự án</Th><Th r>% hỗ trợ MKT</Th><Th>Ghi chú / điều kiện</Th><Th></Th></tr></thead><tbody>
+            {list.map((p) => { const e = effectiveSupportPct(p); return (
               <tr key={p.id} data-testid="vn-ban-policy-row">
                 <Td className="font-medium">{p.name}</Td>
-                <Td r>{po.base != null ? <b>{fmtPct(po.base)}</b> : '—'}{po.baseSource === 'ban' && <div className="text-[10px] text-[var(--mh-text-3)]">theo Ban</div>}</Td>
-                <Td className="text-[12px] max-w-[320px]"><TierList tiers={po.bonusTiers} /></Td>
-                <Td className="text-[12px]">{CDT_LABEL[po.cdt]}</Td>
-                <Td r className="whitespace-nowrap">{can && <Btn small onClick={() => setPol({ p, base: validPct(p.supportPct) ? String(p.supportPct) : '', tiers: po.bonusTiers.length ? po.bonusTiers.map(tierRow) : [emptyTier()], max: validMax(p.supportMaxPerSale) ? String(p.supportMaxPerSale) : '', cdt: po.cdt })} data-testid="vn-ban-policy-edit">Sửa</Btn>}</Td>
+                <Td r>{e ? <b>{fmtPct(e.pct)}</b> : '—'}{hasSupportCondition(p) && <div><Badge c="warn">Có điều kiện</Badge></div>}</Td>
+                <Td className="max-w-[420px]"><SupportNoteBox p={p} /></Td>
+                <Td r className="whitespace-nowrap">{can && <Btn small onClick={() => setPol({ p, pct: validPct(p.supportPct) ? String(p.supportPct) : '', note: supportNoteOf(p) })} data-testid="vn-ban-policy-edit">Sửa</Btn>}</Td>
               </tr>); })}
           </tbody></table></div>
         )}
       </Card>
-      <Modal open={!!pol} onClose={() => setPol(null)} title={`Chính sách hỗ trợ · ${pol?.p?.name || ''}`} footer={<><Btn onClick={() => setPol(null)}>Huỷ</Btn><Btn primary onClick={savePolicy} data-testid="vn-ban-policy-save">Lưu</Btn></>}>
-        {pol && <div className="space-y-3" data-testid="vn-ban-policy-form">
-          <Field label="Mức hỗ trợ cơ bản Base (%) — để trống = theo tỉ lệ chung của Ban"><Input value={pol.base} onChange={(e: any) => setPol({ ...pol, base: e.target.value })} inputMode="decimal" placeholder="VD: 30" data-testid="vn-pol-base" /></Field>
-          <div className="space-y-2" data-testid="vn-pol-tiers">
-            <div className="flex items-center justify-between"><div className="text-[12px] font-semibold text-[#3B4A61]">Mức Bonus & điều kiện nhận ({pol.tiers.length}/{MAX_BONUS_TIERS})</div>
-              {pol.tiers.length < MAX_BONUS_TIERS && <Btn small onClick={() => setPol({ ...pol, tiers: [...pol.tiers, emptyTier()] })} data-testid="vn-pol-tier-add">+ Thêm mức bonus</Btn>}</div>
-            {!pol.tiers.length && <div className="text-[12px] text-[var(--mh-text-3)]">Chưa có mức Bonus.</div>}
-            {pol.tiers.map((t: any, i: number) => { const set = (k: string, v: string) => setPol({ ...pol, tiers: pol.tiers.map((x: any, j: number) => (j === i ? { ...x, [k]: v } : x)) });
-              const move = (d: number) => { const a = [...pol.tiers]; [a[i], a[i + d]] = [a[i + d], a[i]]; setPol({ ...pol, tiers: a }); };
-              return <div key={i} className="rounded-lg border border-[var(--mh-border)] p-2 space-y-2" data-testid="vn-pol-tier">
-                <div className="flex items-center gap-1"><b className="text-[12px] flex-1">Mức {i + 1}</b>
-                  <Btn small onClick={() => move(-1)} disabled={i === 0} aria-label="Lên">↑</Btn><Btn small onClick={() => move(1)} disabled={i === pol.tiers.length - 1} aria-label="Xuống">↓</Btn>
-                  <Btn small onClick={() => setPol({ ...pol, tiers: pol.tiers.filter((_: any, j: number) => j !== i) })} data-testid="vn-pol-tier-del">Xoá</Btn></div>
-                <div className="grid grid-cols-3 gap-2">
-                  <Field label="Bonus (%)"><Input value={t.pct} onChange={(e: any) => set('pct', e.target.value)} inputMode="decimal" placeholder="VD: 5" data-testid="vn-pol-tier-pct" /></Field>
-                  <Field label="hoặc Số tiền (đ)"><Input value={t.amount} onChange={(e: any) => set('amount', e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric" placeholder="VD: 7000000" data-testid="vn-pol-tier-amount" /></Field>
-                  <Field label="Từ số căn"><Input value={t.minUnits} onChange={(e: any) => set('minUnits', e.target.value.replace(/[^0-9]/g, ''))} inputMode="numeric" placeholder="VD: 10" data-testid="vn-pol-tier-units" /></Field>
-                </div>
-                <Field label="Điều kiện nhận (mô tả)"><textarea className="w-full min-h-[48px] rounded-lg border border-[var(--mh-border)] p-2 text-[13px]" maxLength={1000} value={t.cond} onChange={(e) => set('cond', e.target.value)} data-testid="vn-pol-tier-cond" /></Field>
-              </div>; })}
+      <Modal open={!!pol} onClose={() => !saving && setPol(null)} title={`Mức hỗ trợ MKT · ${pol?.p?.name || ''}`} footer={<><Btn onClick={() => setPol(null)} disabled={saving}>Huỷ</Btn><Btn primary onClick={savePolicy} disabled={saving} data-testid="vn-ban-policy-save">{saving ? 'Đang lưu…' : 'Lưu'}</Btn></>}>
+        {pol && prev && <div className="space-y-3" data-testid="vn-ban-policy-form">
+          <Field label="% hỗ trợ MKT — để trống = chưa đặt / không hỗ trợ"><Input value={pol.pct} onChange={(e: any) => setPol({ ...pol, pct: e.target.value })} inputMode="decimal" placeholder="VD: 80" data-testid="vn-pol-pct" /></Field>
+          <Field label={`Ghi chú / điều kiện (${pol.note.length}/${SUPPORT_NOTE_MAX})`}><textarea className="w-full min-h-[96px] rounded-lg border border-[var(--mh-border)] p-2 text-[13px]" maxLength={SUPPORT_NOTE_MAX} value={pol.note} onChange={(e) => setPol({ ...pol, note: e.target.value })} data-testid="vn-pol-note" /></Field>
+          <div className="rounded-lg border border-dashed border-[var(--mh-border)] p-2 space-y-1" data-testid="vn-pol-preview">
+            <div className="text-[11px] font-semibold text-[var(--mh-text-3)]">Xem trước người dùng sẽ thấy</div>
+            <div className="text-[13px] font-medium">{projectLabelWithPct({ name: prev.name, supportPct: prev.supportPct, supportNote: prev.supportNote })}</div>
+            <SupportNoteBox p={prev} />
           </div>
-          <Field label="CĐT hỗ trợ"><select className="h-9 w-full rounded-lg border border-[var(--mh-border)] px-2 text-[13px]" value={pol.cdt} onChange={(e) => setPol({ ...pol, cdt: e.target.value as SupportCdt })} data-testid="vn-pol-cdt"><option value="">— Chưa chọn —</option><option value="dai_ly">Theo chính sách đại lý</option><option value="khong">Không</option></select></Field>
         </div>}
       </Modal>
       <Modal open={hist} onClose={() => setHist(false)} title="Lịch sử Tỉ lệ hỗ trợ MKT" wide>
         {!history.length ? <Empty>Chưa có thay đổi</Empty> : <div className="overflow-x-auto"><table data-mh-responsive className="w-full"><thead><tr><Th>Thời gian (VN)</Th><Th>Người sửa</Th><Th>Áp cho</Th><Th r>Từ</Th><Th r>Thành</Th></tr></thead><tbody>
-          {history.map((x, i) => <tr key={i}><Td className="whitespace-nowrap">{vnTime(x.at)}</Td><Td>{x.byName}</Td><Td>{x.what}{x.note && <div className="text-[11px] text-[var(--mh-text-2)]">{x.note}</div>}</Td><Td r>{x.kind === 'max' ? (validMax(x.from) ? x.from.toLocaleString('vi-VN') + ' đ' : '—') : show(x.from)}</Td><Td r className="font-semibold">{x.kind === 'max' ? (validMax(x.to) ? x.to.toLocaleString('vi-VN') + ' đ' : '—') : show(x.to)}</Td></tr>)}
+          {history.map((x, i) => <tr key={i}><Td className="whitespace-nowrap">{vnTime(x.at)}</Td><Td>{x.byName}</Td><Td>{x.what}{x.note && <div className="text-[11px] text-[var(--mh-text-2)]">{x.note}</div>}</Td><Td r>{x.kind === 'max' ? fmtMoneyOld(x.from) : show(x.from)}</Td><Td r className="font-semibold">{x.kind === 'max' ? fmtMoneyOld(x.to) : show(x.to)}</Td></tr>)}
         </tbody></table></div>}
       </Modal>
       {node}

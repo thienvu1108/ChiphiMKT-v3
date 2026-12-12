@@ -1,80 +1,25 @@
 /**
- * Tỉ lệ hỗ trợ MKT theo Ban KD (Quản lý Ban KD › Tỉ lệ hỗ trợ MKT).
- *  - ban_kd.supportPct: % mặc định cho mọi dự án của Ban
- *  - projects.supportPct: % riêng của dự án (ghi đè); null/không có = theo Ban
- * Mỗi lần đổi ghi thêm 1 phần tử vào supportPctHistory (tối đa 100).
+ * Tỉ lệ hỗ trợ MKT theo dự án (Quản lý Ban KD › Tỉ lệ hỗ trợ MKT).
+ *  - projects.supportPct: % hỗ trợ MKT của dự án (0–100, null = chưa đặt)
+ *  - projects.supportNote: ghi chú / điều kiện (≤ 2000 ký tự, hiển thị nguyên văn)
+ * Từ kỳ SUPPORT_V2_FROM (2026-12) KHÔNG còn rơi về % chung của Ban; kỳ trước giữ logic cũ (legacy*).
+ * Các trường cũ (supportBonus*, supportMaxPerSale, supportCdt, ban_kd.supportPct...) vẫn nằm trong dữ liệu
+ * nhưng không còn đọc/hiển thị/ghi. Mỗi lần đổi ghi thêm 1 phần tử vào supportPctHistory (tối đa 100).
  */
 import { periodEndIso } from './period';
 
-export type PctHistory = { at: string; byUid: string; byName: string; from: number | null; to: number | null; scope: 'ban' | 'project'; note?: string; kind?: 'pct' | 'max' };
+export type PctHistory = { at: string; byUid: string; byName: string; from: number | null; to: number | null; scope: 'ban' | 'project'; note?: string; kind?: 'pct' | 'max'; noteFrom?: string; noteTo?: string };
 
-export const MAX_LABEL = 'Max / 1 sale chấm đủ 30 công';
-export const validMax = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e11;
-/** Max / 1 sale hiệu lực: riêng dự án → mức chung của Ban → null. */
-export function effectiveMaxPerSale(p: any, bans: any[]): { value: number; source: 'project' | 'ban' } | null {
-  if (!p) return null;
-  if (validMax(p.supportMaxPerSale)) return { value: p.supportMaxPerSale, source: 'project' };
-  const b: any = banOfProject(p, bans);
-  if (b && validMax(b.supportMaxPerSale)) return { value: b.supportMaxPerSale, source: 'ban' };
-  return null;
-}
+/** Kỳ đầu tiên dùng mô hình mới (chỉ % riêng dự án + ghi chú). */
+export const SUPPORT_V2_FROM = '2026-12';
+export const SUPPORT_NOTE_MAX = 2000;
+const isPeriod = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}$/.test(s);
 
-/** Chính sách hỗ trợ MKT của dự án. Base = supportPct (dữ liệu tỉ lệ cũ giữ nguyên, coi là Base). */
-export type SupportCdt = '' | 'dai_ly' | 'khong';
-export const CDT_LABEL: Record<SupportCdt, string> = { '': '—', dai_ly: 'Theo chính sách đại lý', khong: 'Không' };
-/** 1 mức Bonus: % (trên chi phí) HOẶC số tiền cố định (VNĐ); điều kiện = ngưỡng số căn tối thiểu (tuỳ chọn) + mô tả. */
-export type BonusTier = { pct: number | null; amount: number | null; minUnits: number | null; cond: string };
-export const MAX_BONUS_TIERS = 10;
-const okAmt = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e11;
-const okUnits = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100000;
-/** Đọc các mức Bonus: supportBonusTiers (mới) → nếu không có, coi supportBonusPct/supportBonusCond cũ là Mức 1 (không ghi dữ liệu). */
-export function bonusTiersOf(p: any): BonusTier[] {
-  if (Array.isArray(p?.supportBonusTiers)) {
-    return p.supportBonusTiers.slice(0, MAX_BONUS_TIERS).map((t: any) => ({
-      pct: validPct(t?.pct) ? t.pct : null, amount: okAmt(t?.amount) ? t.amount : null,
-      minUnits: okUnits(t?.minUnits) ? t.minUnits : null, cond: typeof t?.cond === 'string' ? t.cond.slice(0, 1000) : '',
-    })).filter((t: BonusTier) => t.pct != null || t.amount != null || t.minUnits != null || t.cond);
-  }
-  const pct = validPct(p?.supportBonusPct) ? p.supportBonusPct : null;
-  const cond = typeof p?.supportBonusCond === 'string' ? p.supportBonusCond : '';
-  return pct != null || cond ? [{ pct, amount: null, minUnits: null, cond }] : [];
-}
-/** Kiểm tra/chuẩn hoá mức Bonus nhập từ form (chuỗi). Trả lỗi tiếng Việt nếu sai. */
-export function parseBonusTiers(rows: { pct: string; amount: string; minUnits: string; cond: string }[]): { tiers: BonusTier[] } | { error: string } {
-  const out: BonusTier[] = [];
-  for (const [i, r] of rows.entries()) {
-    const n = i + 1; const pt = (r.pct || '').trim().replace(',', '.'), at = (r.amount || '').replace(/[^0-9]/g, ''), ut = (r.minUnits || '').trim(), cond = (r.cond || '').trim();
-    if (!pt && !at && !ut && !cond) continue;
-    const pct = pt ? Number(pt) : null, amount = at ? Number(at) : null, minUnits = ut ? Number(ut) : null;
-    if (pct != null && !validPct(pct)) return { error: `Mức ${n}: % Bonus phải từ 0 đến 100` };
-    if (amount != null && !okAmt(amount)) return { error: `Mức ${n}: số tiền Bonus không hợp lệ` };
-    if (pct != null && amount != null) return { error: `Mức ${n}: chỉ nhập % hoặc số tiền, không nhập cả hai` };
-    if (pct == null && amount == null) return { error: `Mức ${n}: cần nhập % hoặc số tiền Bonus` };
-    if (minUnits != null && !okUnits(minUnits)) return { error: `Mức ${n}: ngưỡng số căn phải là số nguyên ≥ 0` };
-    if (cond.length > 1000) return { error: `Mức ${n}: điều kiện tối đa 1000 ký tự` };
-    out.push({ pct, amount, minUnits, cond });
-  }
-  if (out.length > MAX_BONUS_TIERS) return { error: `Tối đa ${MAX_BONUS_TIERS} mức Bonus` };
-  return { tiers: out };
-}
-export const fmtTierValue = (t: BonusTier) => (t.pct != null ? fmtPct(t.pct) : t.amount != null ? t.amount.toLocaleString('vi-VN') + ' đ' : '—');
-export const fmtTierCond = (t: BonusTier) => [t.minUnits != null ? `Từ ${t.minUnits} căn` : '', t.cond].filter(Boolean).join(' · ');
-/** Tóm tắt 1 dòng cho bảng / lịch sử. */
-export const fmtTiers = (ts: BonusTier[]) => ts.map((t, i) => `M${i + 1}: ${fmtTierValue(t)}`).join(' · ') || '—';
-export type SupportPolicy = { base: number | null; baseSource: 'project' | 'ban' | null; bonus: number | null; bonusCond: string; bonusTiers: BonusTier[]; maxPerSale: number | null; maxSource: 'project' | 'ban' | null; cdt: SupportCdt };
-export function policyOf(p: any, bans: any[]): SupportPolicy {
-  const e = effectiveSupportPct(p, bans);
-  const tiers = bonusTiersOf(p);
-  const em = effectiveMaxPerSale(p, bans);
-  return {
-    base: e ? e.pct : null, baseSource: e ? e.source : null,
-    bonus: tiers[0]?.pct ?? null,
-    bonusCond: tiers[0] ? fmtTierCond(tiers[0]) : '',
-    bonusTiers: tiers,
-    maxPerSale: em ? em.value : null, maxSource: em ? em.source : null,
-    cdt: (['dai_ly', 'khong'].includes(p?.supportCdt) ? p.supportCdt : '') as SupportCdt,
-  };
-}
+/** Ghi chú hỗ trợ MKT của dự án (trim cuối, cắt 2000; không phải chuỗi → ''). */
+export const supportNoteOf = (p: any): string => (typeof p?.supportNote === 'string' ? p.supportNote.trimEnd().slice(0, SUPPORT_NOTE_MAX) : '');
+const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().trim();
+/** Có điều kiện = ghi chú không rỗng và khác «Không có» (bỏ dấu/hoa thường). */
+export function hasSupportCondition(p: any): boolean { const n = supportNoteOf(p).trim(); return !!n && fold(n) !== 'khong co'; }
 
 export const validPct = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
 
@@ -88,8 +33,16 @@ export function banOfProject<B extends { id: string; name?: string }>(p: { banKd
   return undefined;
 }
 
-/** % hiệu lực: riêng dự án → mặc định Ban → null (chưa đặt). */
-export function effectiveSupportPct(p: { supportPct?: unknown; banKdId?: string; banKdName?: string } | null | undefined, bans: { id: string; name?: string; supportPct?: unknown }[]): { pct: number; source: 'project' | 'ban' } | null {
+type PBan = { id: string; name?: string; supportPct?: unknown; supportPctHistory?: unknown };
+type PProj = { supportPct?: unknown; supportPctHistory?: unknown; banKdId?: string; banKdName?: string } | null | undefined;
+
+/** % hiệu lực (mô hình mới): CHỈ riêng dự án → null (chưa đặt). `bans` giữ cho tương thích chữ ký, bỏ qua. */
+export function effectiveSupportPct(p: { supportPct?: unknown; [k: string]: unknown } | null | undefined, _bans?: unknown): { pct: number; source: 'project' } | null {
+  if (!p) return null;
+  return validPct(p.supportPct) ? { pct: p.supportPct, source: 'project' } : null;
+}
+/** Logic CŨ (riêng dự án → % chung của Ban) — chỉ dùng cho kỳ < SUPPORT_V2_FROM. */
+export function legacyEffectiveSupportPct(p: { supportPct?: unknown; banKdId?: string; banKdName?: string } | null | undefined, bans: { id: string; name?: string; supportPct?: unknown }[]): { pct: number; source: 'project' | 'ban' } | null {
   if (!p) return null;
   if (validPct(p.supportPct)) return { pct: p.supportPct, source: 'project' };
   const b = banOfProject(p, bans);
@@ -97,9 +50,8 @@ export function effectiveSupportPct(p: { supportPct?: unknown; banKdId?: string;
   return null;
 }
 
-
 /**
- * Tái dựng % Base tại thời điểm cutoff từ supportPctHistory (bỏ kind:'max').
+ * Tái dựng % tại thời điểm cutoff từ supportPctHistory (bỏ kind:'max').
  * - Bản ghi cuối có at ≤ cutoff → `to` (null = bỏ tỉ lệ riêng / chưa đặt ở scope này)
  * - Không có bản ghi ≤ cutoff nhưng có bản sau → `from` của bản sớm nhất sau cutoff (giá trị trước khi đổi = kỳ trước)
  * - Không có lịch sử → current; đánh dấu usedCurrent
@@ -129,17 +81,9 @@ export function pctAtCutoff(history: unknown, current: unknown, cutoffIso: strin
   return { value: null, usedCurrent: true };
 }
 
-/**
- * Base % của dự án theo kỳ (as-of cuối kỳ 20/M VN).
- * Riêng dự án tại kỳ → mặc định Ban tại kỳ → null.
- * Không có lịch sử bao phủ kỳ → dùng tỉ lệ hiện tại (fallback: 'current').
- */
-export function baseSupportPctAtPeriod(
-  p: { supportPct?: unknown; supportPctHistory?: unknown; banKdId?: string; banKdName?: string } | null | undefined,
-  bans: { id: string; name?: string; supportPct?: unknown; supportPctHistory?: unknown }[],
-  period: string,
-): { pct: number; source: 'project' | 'ban'; fallback?: 'current' } | null {
-  if (!p || !period) return effectiveSupportPct(p, bans);
+/** Logic CŨ y nguyên (riêng dự án → % Ban, as-of cuối kỳ) — cho kỳ < SUPPORT_V2_FROM. */
+export function legacyBaseSupportPctAtPeriod(p: PProj, bans: PBan[], period: string): { pct: number; source: 'project' | 'ban'; fallback?: 'current' } | null {
+  if (!p || !period) return legacyEffectiveSupportPct(p, bans);
   const cutoff = periodEndIso(period);
   const proj = pctAtCutoff(p.supportPctHistory, p.supportPct, cutoff);
   if (validPct(proj.value)) return { pct: proj.value as number, source: 'project', ...(proj.usedCurrent ? { fallback: 'current' as const } : {}) };
@@ -150,29 +94,46 @@ export function baseSupportPctAtPeriod(
   return null;
 }
 
+/**
+ * % hỗ trợ MKT của dự án theo kỳ (as-of cuối kỳ 20/M VN).
+ * Kỳ < SUPPORT_V2_FROM → logic cũ (kể cả rơi về % Ban). Kỳ ≥ 2026-12 hoặc không có kỳ → chỉ riêng dự án.
+ * Không có lịch sử bao phủ kỳ → dùng tỉ lệ hiện tại (fallback: 'current').
+ */
+export function baseSupportPctAtPeriod(p: PProj, bans: PBan[], period: string): { pct: number; source: 'project' | 'ban'; fallback?: 'current' } | null {
+  if (isPeriod(period) && period < SUPPORT_V2_FROM) return legacyBaseSupportPctAtPeriod(p, bans, period);
+  if (!p) return null;
+  if (!isPeriod(period)) return effectiveSupportPct(p);
+  const proj = pctAtCutoff(p.supportPctHistory, p.supportPct, periodEndIso(period));
+  return validPct(proj.value) ? { pct: proj.value as number, source: 'project', ...(proj.usedCurrent ? { fallback: 'current' as const } : {}) } : null;
+}
+
 export const fmtPct = (n: number) => `${Math.round(n * 100) / 100}%`.replace('.', ',');
 
 /** Cột Excel «Tỉ lệ hỗ trợ MKT (%)» — số % theo kỳ (projectId + cuối kỳ). Ghi chú khi fallback tỉ lệ hiện tại (*). */
 export const EXCEL_PCT_COL = 'Tỉ lệ hỗ trợ MKT (%)';
 export const EXCEL_PCT_NOTE_COL = 'Ghi chú tỉ lệ';
+export const EXCEL_SUPPORT_NOTE_COL = 'Ghi chú hỗ trợ MKT';
 export const EXCEL_PCT_FALLBACK_NOTE = '* Không có lịch sử bao phủ kỳ — đang hiện tỉ lệ hiện tại';
 export function excelSupportPctFields(
-  p: { supportPct?: unknown; supportPctHistory?: unknown; banKdId?: string; banKdName?: string } | null | undefined,
-  bans: { id: string; name?: string; supportPct?: unknown; supportPctHistory?: unknown }[],
+  p: PProj & { supportNote?: unknown },
+  bans: PBan[],
   period: string,
-): { [EXCEL_PCT_COL]: number | ''; [EXCEL_PCT_NOTE_COL]: string } {
+): { [EXCEL_PCT_COL]: number | ''; [EXCEL_PCT_NOTE_COL]: string; [EXCEL_SUPPORT_NOTE_COL]: string } {
   const e = baseSupportPctAtPeriod(p, bans, period);
   return {
     [EXCEL_PCT_COL]: e ? e.pct : '',
     [EXCEL_PCT_NOTE_COL]: e?.fallback === 'current' ? EXCEL_PCT_FALLBACK_NOTE : '',
+    [EXCEL_SUPPORT_NOTE_COL]: isPeriod(period) && period >= SUPPORT_V2_FROM ? supportNoteOf(p) : '',
   };
 }
 
-
 /** Nhãn dự án trong ô chọn khi Đăng ký MKT. */
-export function projectLabelWithPct(p: any, bans: any[]): string {
-  const e = effectiveSupportPct(p, bans);
-  return e ? `${p.name} · Hỗ trợ MKT ${fmtPct(e.pct)}` : String(p?.name ?? '');
+export function projectLabelWithPct(p: any, _bans?: unknown): string {
+  const name = String(p?.name ?? '');
+  const e = effectiveSupportPct(p);
+  if (e) return `${name} · Hỗ trợ MKT ${fmtPct(e.pct)}${hasSupportCondition(p) ? ' (có điều kiện)' : ''}`;
+  const n = supportNoteOf(p).trim();
+  return n && fold(n) === 'khong co' ? `${name} · Không hỗ trợ MKT` : name;
 }
 
 export function pushPctHistory(prev: unknown, h: PctHistory): PctHistory[] {

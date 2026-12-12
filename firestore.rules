@@ -659,10 +659,11 @@ service cloud.firestore {
         && (!('supportBonusCond' in d) || (d.supportBonusCond is string && d.supportBonusCond.size() <= 1000))
         && (!('supportBonusTiers' in d) || (d.supportBonusTiers is list && d.supportBonusTiers.size() <= 10))
         && (!('supportMaxPerSale' in d) || d.supportMaxPerSale == null || ((d.supportMaxPerSale is int || d.supportMaxPerSale is float) && d.supportMaxPerSale >= 0 && d.supportMaxPerSale < 100000000000))
-        && (!('supportCdt' in d) || d.supportCdt in ['', 'dai_ly', 'khong']);
+        && (!('supportCdt' in d) || d.supportCdt in ['', 'dai_ly', 'khong'])
+        && (!('supportNote' in d) || (d.supportNote is string && d.supportNote.size() <= 2000));
     }
     function banProjectKeys() {
-      return ['name', 'projectCode', 'region', 'type', 'banKdName', 'supportPct', 'supportPctHistory', 'supportBonusPct', 'supportBonusCond', 'supportBonusTiers', 'supportMaxPerSale', 'supportCdt', 'cdtId', 'cdtName',
+      return ['name', 'projectCode', 'region', 'type', 'banKdName', 'supportPct', 'supportPctHistory', 'supportBonusPct', 'supportBonusCond', 'supportBonusTiers', 'supportMaxPerSale', 'supportCdt', 'supportNote', 'cdtId', 'cdtName',
               'updatedAt', 'updatedBy'];
     }
 
@@ -685,7 +686,7 @@ service cloud.firestore {
         && incoming().get('banKdId', '') in [existing().get('banKdId', ''), '']
         && isBanMgrOf(existing().get('banKdId', ''))
         // Sửa chính sách hỗ trợ (Base/Bonus/Điều kiện/Max/CĐT) cần quyền «Sửa Tỉ lệ hỗ trợ MKT».
-        && (!incoming().diff(existing()).affectedKeys().hasAny(['supportPct', 'supportPctHistory', 'supportBonusPct', 'supportBonusCond', 'supportBonusTiers', 'supportMaxPerSale', 'supportCdt'])
+        && (!incoming().diff(existing()).affectedKeys().hasAny(['supportPct', 'supportPctHistory', 'supportBonusPct', 'supportBonusCond', 'supportBonusTiers', 'supportMaxPerSale', 'supportCdt', 'supportNote'])
             || vnPerm('vn.bankd.support_pct_edit')));
       allow delete: if isAdmin() || isAccountant();
     }

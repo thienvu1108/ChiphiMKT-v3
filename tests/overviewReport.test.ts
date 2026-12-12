@@ -92,3 +92,16 @@ describe('buildOverview — Dự án & Ban', () => {
     expect(a.ratio).toBeCloseTo(260 / 300, 5);
   });
 });
+
+describe('buildOverview — kỳ 2026-12 (mô hình mới)', () => {
+  it('kỳ 2026-11: dự án không % riêng vẫn tính theo % Ban (số cũ không đổi)', () => {
+    expect(ov().totals.support).toBe(46);
+  });
+  it('kỳ 2026-12: dự án không % riêng → support 0; dự án có % riêng vẫn tính', () => {
+    const ns = nsLines.map((l) => ({ ...l, period: '2026-12' }));
+    const acc = acceptances.map((a) => ({ ...a, month: '2026-12' }));
+    const r = buildOverview({ period: '2026-12', nsLines: ns, nsSupport: {}, acceptances: acc, canBanLines: [], projects, bans, blocks, teams });
+    expect(r.totals.cost).toBe(260);
+    expect(r.totals.support).toBe(40); // P1 (không % riêng) = 0; P2 200×20%
+  });
+});

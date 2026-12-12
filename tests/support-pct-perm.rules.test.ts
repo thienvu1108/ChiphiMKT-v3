@@ -62,6 +62,19 @@ describe('Sửa Tỉ lệ hỗ trợ MKT theo quyền', () => {
     await assertFails(updateDoc(doc(db('nv'), 'ban_kd/B1'), { supportMaxPerSale: 1 }));
     await assertFails(updateDoc(doc(db('tb2'), 'ban_kd/B1'), { supportMaxPerSale: 1 }));
   });
+  it('supportNote: Trưởng/Phó Ban có quyền sửa được; không quyền / Ban khác / NV bị chặn', async () => {
+    await assertSucceeds(updateDoc(doc(db('tb'), 'projects/P1'), { supportNote: 'Đạt 10 căn - Thưởng 5%' }));
+    await assertSucceeds(updateDoc(doc(db('pb'), 'projects/P1'), { supportNote: 'Không có' }));
+    await assertFails(updateDoc(doc(db('nv'), 'projects/P1'), { supportNote: 'x' }));
+    await assertFails(updateDoc(doc(db('tb2'), 'projects/P1'), { supportNote: 'x' }));
+    await seed((d) => setDoc(doc(d, 'rolePermissions/truong_ban_kd'), { role: 'truong_ban_kd', knownKeys: ['vn.bankd.support_pct_edit'], permissions: [] }));
+    await assertFails(updateDoc(doc(db('tb'), 'projects/P1'), { supportNote: 'y' }));
+  });
+  it('supportNote: 2000 ký tự OK; 2001 ký tự / không phải chuỗi bị chặn', async () => {
+    await assertSucceeds(updateDoc(doc(db('tb'), 'projects/P1'), { supportNote: 'a'.repeat(2000) }));
+    await assertFails(updateDoc(doc(db('tb'), 'projects/P1'), { supportNote: 'a'.repeat(2001) }));
+    await assertFails(updateDoc(doc(db('tb'), 'projects/P1'), { supportNote: 123 }));
+  });
   it('Tỉ lệ chung Ban: Trưởng Ban có quyền thì sửa được', async () => { await assertSucceeds(updateDoc(doc(db('tb'), 'ban_kd/B1'), { supportPct: 25 })); });
   it('Mọi người đăng nhập đọc được dự án (Thông tin Hỗ trợ)', async () => { await assertSucceeds(getDoc(doc(db('nv'), 'projects/P1'))); });
 });
