@@ -21690,7 +21690,7 @@ export default function AuthenticatedApp() {
                     user={user}
                     userProfile={userProfile}
                     isGDKhoi={isGDKhoi}
-                    showCoreFilter={showNtCoreFilter || isTruongBanKd || isPhoBanKd}
+                    showCoreFilter={showNtCoreFilter}
                     isTroLyKhoi={isTroLyKhoi}
                     isAssistant={isAssistant}
                     myBlock={myBlock}
