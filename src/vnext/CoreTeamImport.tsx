@@ -5,14 +5,14 @@ import { type VCtx } from './ctx';
 import { Btn, Badge, Modal, Select, Th, Td, useToast } from './ui';
 import { loadXlsx } from '../lib/loadXlsx';
 import {
-  CORE_TEAM, CORE_TEAM_IMPORTS, buildCoreTeamDocs, diffCoreTeam, mapSheetProjects, parseCoreTeamWorkbook,
+  CORE_TEAM, CORE_TEAM_IMPORTS, buildCoreTeamDocs, diffCoreTeam, mapSheetAliases, mapSheetProjects, parseCoreTeamWorkbook,
   type CoreTeamDoc, type Member, type ParsedWorkbook, type ProjectDiff,
 } from '../../lib/vnext/coreTeam';
 
 export function CoreTeamImportModal({ c, open, onClose, allDocs }: { c: VCtx; open: boolean; onClose: () => void; allDocs: Record<string, CoreTeamDoc> }) {
   const [fileName, setFileName] = useState('');
   const [parsed, setParsed] = useState<ParsedWorkbook | null>(null);
-  const [choice, setChoice] = useState<Record<string, string>>({}); // tên trong file → projectId | ''
+  const [choice, setChoice] = useState<Record<string, string[]>>({}); // tên trong file → danh sách projectId (chọn tay)
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
   const { toast, node } = useToast();
@@ -20,14 +20,15 @@ export function CoreTeamImportModal({ c, open, onClose, allDocs }: { c: VCtx; op
   const liveProjects = useMemo(() => c.projects.filter((p: any) => !p.deleted), [c.projects]);
   const sheetNames = useMemo(() => (parsed ? Array.from(new Set<string>(parsed.rows.map((r) => r.sheetProjectName).filter(Boolean))).sort((a: string, b: string) => a.localeCompare(b, 'vi')) : []), [parsed]);
   const auto = useMemo(() => mapSheetProjects(sheetNames, liveProjects), [sheetNames, liveProjects]);
-  const mapping = useMemo(() => Object.fromEntries(sheetNames.map((n) => [n, n in choice ? choice[n] || null : auto[n]?.projectId || null])), [sheetNames, choice, auto]);
+  const alias = useMemo(() => mapSheetAliases(sheetNames, liveProjects), [sheetNames, liveProjects]);
+  const mapping = useMemo<Record<string, string[]>>(() => Object.fromEntries(sheetNames.map((n) => [n, n in choice ? choice[n] : alias[n]?.projectIds || (auto[n]?.projectId ? [auto[n].projectId as string] : [])])), [sheetNames, choice, auto, alias]);
   const built = useMemo(() => (parsed ? buildCoreTeamDocs(parsed.rows, mapping, parsed.retiredCodes) : null), [parsed, mapping]);
   const diff = useMemo(() => (built ? diffCoreTeam(allDocs, built.docs) : null), [built, allDocs]);
   const manualN = diff ? (Object.values(diff.projects) as ProjectDiff[]).filter((d) => d.manualEdited).length : 0;
   const pname = (id: string) => liveProjects.find((p: any) => p.id === id)?.name || id;
   const projectCount = built ? Object.keys(built.docs).length : 0;
   const memberCount = built ? (Object.values(built.docs) as Member[][]).reduce((s, a) => s + a.length, 0) : 0;
-  const dup = useMemo(() => { const v = Object.values(mapping).filter(Boolean) as string[]; return v.length !== new Set(v).size; }, [mapping]);
+  const dup = useMemo(() => { const v = Object.values(mapping).flat(); return v.length !== new Set(v).size; }, [mapping]);
 
   function reset() { setParsed(null); setFileName(''); setChoice({}); setAck(false); }
   const close = () => { reset(); onClose(); };
@@ -46,7 +47,7 @@ export function CoreTeamImportModal({ c, open, onClose, allDocs }: { c: VCtx; op
   async function confirm() {
     if (!parsed || !built || !diff) return;
     if (manualN && !ack) return toast('Cần tick xác nhận ghi đè chỉnh sửa tay', 'err');
-    if (dup) return toast('Hai tên trong file đang trỏ cùng 1 dự án — chọn lại', 'err');
+    if (dup) return toast('Có dự án được gán cho 2 tên khác nhau trong file — chọn lại', 'err');
     if (!projectCount) return toast('Không có dự án nào được nhập', 'err');
     setBusy(true);
     try {
@@ -62,7 +63,7 @@ export function CoreTeamImportModal({ c, open, onClose, allDocs }: { c: VCtx; op
       const b = writeBatch(c.db);
       for (const [pid, members] of Object.entries(built.docs) as [string, Member[]][]) {
         const proj = liveProjects.find((p: any) => p.id === pid);
-        const sheetName = Object.keys(mapping).find((n) => mapping[n] === pid) || '';
+        const sheetName = Object.keys(mapping).find((n) => mapping[n].includes(pid)) || '';
         b.set(doc(c.db, CORE_TEAM, pid), {
           projectId: pid, projectName: String(proj?.name || ''), sheetProjectName: sheetName, banKdId: String(proj?.banKdId || ''),
           banName: members.find((m) => m.banName)?.banName || '', members,
@@ -103,14 +104,31 @@ export function CoreTeamImportModal({ c, open, onClose, allDocs }: { c: VCtx; op
                 <div className="overflow-x-auto"><table data-mh-responsive className="w-full"><thead><tr><Th>Tên trong file</Th><Th>Dự án hệ thống</Th></tr></thead><tbody>
                   {sheetNames.map((n) => {
                     const a = auto[n];
-                    const opts = [{ value: '', label: '— Bỏ qua (không nhập) —' }, ...liveProjects.map((p: any) => ({ value: p.id, label: p.name + (p.banKdName ? ` · ${p.banKdName}` : '') }))];
+                    const sel = mapping[n] || [];
+                    const manual = n in choice;
+                    const opts = [{ value: '', label: '+ Thêm dự án…' }, ...liveProjects.filter((p: any) => !sel.includes(p.id)).map((p: any) => ({ value: p.id, label: p.name + (p.banKdName ? ` · ${p.banKdName}` : '') }))];
+                    const setSel = (ids: string[]) => setChoice((s) => ({ ...s, [n]: ids }));
                     return (
-                      <tr key={n} data-testid="vn-coreteam-import-map-row"><Td label="Tên trong file">{n} {a?.reason !== 'exact' && !(n in choice) && <Badge c="warn">{a?.reason === 'ambiguous' ? 'Mơ hồ — chọn tay' : 'Chưa khớp — chọn tay'}</Badge>}</Td>
-                        <Td label="Dự án hệ thống"><Select value={mapping[n] || ''} onChange={(v: string) => setChoice((s) => ({ ...s, [n]: v }))} options={opts} /></Td></tr>
+                      <tr key={n} data-testid="vn-coreteam-import-map-row"><Td label="Tên trong file">{n}{' '}
+                        {!manual && alias[n] && <Badge c="ok">Tự khớp theo bí danh · → {alias[n].projectIds.length} dự án (danh sách dùng chung)</Badge>}
+                        {!manual && !alias[n] && a?.reason === 'normalized' && <Badge c="ok">Tự khớp (bỏ dấu/khoảng trắng)</Badge>}
+                        {!manual && !alias[n] && a?.reason !== 'exact' && a?.reason !== 'normalized' && <Badge c="warn">{a?.reason === 'ambiguous' ? 'Mơ hồ — chọn tay' : 'Chưa khớp — chọn tay'}</Badge>}
+                        {sel.length > 1 && <Badge c="info">→ {sel.length} dự án (danh sách dùng chung)</Badge>}</Td>
+                        <Td label="Dự án hệ thống">
+                          <div className="flex flex-wrap gap-1 mb-1">
+                            {sel.length === 0 && <span className="text-[var(--mh-text-2)]">— Bỏ qua (không nhập) —</span>}
+                            {sel.map((id) => (
+                              <span key={id} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5" data-testid="vn-coreteam-import-chip">
+                                {pname(id)}<button type="button" aria-label="Bỏ dự án" onClick={() => setSel(sel.filter((x) => x !== id))}>×</button>
+                              </span>
+                            ))}
+                          </div>
+                          <Select value="" onChange={(v: string) => { if (v) setSel([...sel, v]); }} options={opts} />
+                        </Td></tr>
                     );
                   })}
                 </tbody></table></div>
-                {dup && <div className="text-[var(--mh-err)] mt-1">Có 2 tên trong file đang trỏ cùng 1 dự án.</div>}
+                {dup && <div className="text-[var(--mh-err)] mt-1">Có dự án được gán cho 2 tên khác nhau trong file — bỏ bớt 1.</div>}
               </div>
               <div data-testid="vn-coreteam-import-warnings">
                 <div className="font-semibold mb-1">Cảnh báo</div>

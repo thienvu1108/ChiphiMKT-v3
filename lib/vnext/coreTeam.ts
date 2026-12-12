@@ -27,6 +27,8 @@ const collapse = (s: unknown) => String(s ?? '').normalize('NFC').replace(/\s+/g
 export const normText = (s: unknown) => collapse(s).toLowerCase();
 /** Như normText nhưng bỏ dấu tiếng Việt (đ → d). Dùng cho tên header / tên tab / gợi ý tên dự án. */
 export const foldText = (s: unknown) => normText(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd');
+/** So khớp «gọn»: foldText + bỏ mọi ký tự không phải chữ/số (khoảng trắng, gạch, chấm...). «- CT» vẫn còn chữ «ct» nên không bị nuốt. */
+export const squashText = (s: unknown) => foldText(s).replace(/[^a-z0-9]/g, '');
 
 // ── B1. Đọc workbook ──────────────────────────────────────────────
 export type ParseWarnings = { missingCode: number; emptyRows: number; errors: string[] };
@@ -92,9 +94,10 @@ export function parseCoreTeamWorkbook(XLSX: any, workbook: any): ParsedWorkbook 
 }
 
 // ── B2. Ánh xạ tên dự án trong file → dự án hệ thống ───────────────
-export type SheetMapping = { projectId: string | null; candidates: string[]; reason: 'exact' | 'ambiguous' | 'none' };
+export type SheetMapping = { projectId: string | null; candidates: string[]; reason: 'exact' | 'normalized' | 'ambiguous' | 'none' };
 
-/** Khớp tên đã chuẩn hoá với dự án chưa xoá. Nhiều dự án cùng tên (hoặc chỉ khớp khi bỏ dấu) → ambiguous, KHÔNG đoán. */
+/** Khớp tên đã chuẩn hoá với dự án chưa xoá. Nhiều dự án cùng tên (hoặc chỉ khớp khi bỏ dấu) → ambiguous, KHÔNG đoán.
+ *  Khớp «gọn» (bỏ dấu + bỏ ký tự không phải chữ/số) đúng 1 dự án → 'normalized' (tự khớp). */
 export function mapSheetProjects(sheetNames: string[], projects: any[]): Record<string, SheetMapping> {
   const live = (projects || []).filter((p) => p && !p.deleted && p.id);
   const out: Record<string, SheetMapping> = {};
@@ -103,7 +106,36 @@ export function mapSheetProjects(sheetNames: string[], projects: any[]): Record<
     if (exact.length === 1) { out[sn] = { projectId: exact[0], candidates: exact, reason: 'exact' }; continue; }
     if (exact.length > 1) { out[sn] = { projectId: null, candidates: exact, reason: 'ambiguous' }; continue; }
     const loose = live.filter((p) => foldText(p.name) === foldText(sn)).map((p) => String(p.id));
-    out[sn] = loose.length ? { projectId: null, candidates: loose, reason: 'ambiguous' } : { projectId: null, candidates: [], reason: 'none' };
+    if (loose.length) { out[sn] = { projectId: null, candidates: loose, reason: 'ambiguous' }; continue; }
+    const sq = squashText(sn);
+    const squashed = sq ? live.filter((p) => squashText(p.name) === sq).map((p) => String(p.id)) : [];
+    if (squashed.length === 1) out[sn] = { projectId: squashed[0], candidates: squashed, reason: 'normalized' };
+    else if (squashed.length > 1) out[sn] = { projectId: null, candidates: squashed, reason: 'ambiguous' };
+    else out[sn] = { projectId: null, candidates: [], reason: 'none' };
+  }
+  return out;
+}
+
+/** Bí danh: 1 tên file dùng chung cho nhiều dự án. Mỗi nhóm = các cách viết tên 1 dự án hệ thống (so khớp gọn). */
+export const SHEET_ALIASES: { sheetName: string; groups: string[][] }[] = [
+  { sheetName: 'Maison Privee + The Windsor Collection', groups: [['Maison Privée'], ['The Winsor Collection', 'The Windsor Collection']] },
+];
+export type SheetAlias = { projectIds: string[] };
+/** Chỉ áp dụng khi MỖI nhóm khớp đúng 1 dự án; thiếu/mơ hồ → không có alias (Admin chọn tay). */
+export function mapSheetAliases(sheetNames: string[], projects: any[]): Record<string, SheetAlias> {
+  const live = (projects || []).filter((p) => p && !p.deleted && p.id);
+  const out: Record<string, SheetAlias> = {};
+  for (const sn of sheetNames) {
+    const al = SHEET_ALIASES.find((a) => squashText(a.sheetName) === squashText(sn));
+    if (!al) continue;
+    const ids: string[] = []; let ok = true;
+    for (const g of al.groups) {
+      const keys = g.map(squashText);
+      const hit = Array.from(new Set(live.filter((p) => keys.includes(squashText(p.name))).map((p) => String(p.id))));
+      if (hit.length !== 1) { ok = false; break; }
+      ids.push(hit[0]);
+    }
+    if (ok && new Set(ids).size === ids.length) out[sn] = { projectIds: ids };
   }
   return out;
 }
@@ -118,11 +150,12 @@ export type BuildWarnings = {
 };
 export type BuildResult = { docs: Record<string, Member[]>; warnings: BuildWarnings; excludedRetired: number };
 
-type MappingIn = Record<string, string | null | { projectId: string | null }>;
-const mappedId = (m: MappingIn, sheetName: string): string | null => {
-  const v = m[sheetName];
-  const id = v && typeof v === 'object' ? v.projectId : v;
-  return id ? String(id) : null;
+/** Tương thích dạng cũ (string | null | {projectId}) + dạng mới (string[] | {projectIds}). */
+export type MappingIn = Record<string, string | null | string[] | { projectId?: string | null; projectIds?: string[] }>;
+export const mappedIds = (m: MappingIn, sheetName: string): string[] => {
+  const v: any = m[sheetName];
+  const raw: any[] = Array.isArray(v) ? v : v && typeof v === 'object' ? (Array.isArray(v.projectIds) ? v.projectIds : [v.projectId]) : [v];
+  return Array.from(new Set(raw.filter(Boolean).map(String)));
 };
 
 export function buildCoreTeamDocs(rows: SheetRow[], mapping: MappingIn, retiredCodes: Set<string> = new Set()): BuildResult {
@@ -137,21 +170,23 @@ export function buildCoreTeamDocs(rows: SheetRow[], mapping: MappingIn, retiredC
   for (const r of rows) {
     const code = normalizeEmployeeCode(r.code);
     if (code && retiredCodes.has(code)) { excludedRetired++; continue; }
-    const pid = mappedId(mapping, r.sheetProjectName);
-    if (!pid) { unmapped.add(r.sheetProjectName); continue; }
+    const pids = mappedIds(mapping, r.sheetProjectName);
+    if (!pids.length) { unmapped.add(r.sheetProjectName); continue; }
     if (!code) missingCode++;
     else if (validateEmployeeCode(code)) invalid.add(code);
     if (code) {
       const nm = namesByCode.get(code) || new Map<string, string>();
       if (normText(r.name)) nm.set(normText(r.name), collapse(r.name));
       namesByCode.set(code, nm);
-      const ps = projByCode.get(code) || new Set<string>(); ps.add(pid); projByCode.set(code, ps);
+      const ps = projByCode.get(code) || new Set<string>(); for (const pid of pids) ps.add(pid); projByCode.set(code, ps);
     }
     const key = code || 'name:' + normText(r.name);
-    const set = (seen[pid] ||= new Set());
-    if (set.has(key)) continue;
-    set.add(key);
-    (docs[pid] ||= []).push({ code, name: collapse(r.name), deptCode: collapse(r.deptCode), khoiCode: collapse(r.khoiCode), banName: collapse(r.banName), source: 'import' });
+    for (const pid of pids) {
+      const set = (seen[pid] ||= new Set());
+      if (set.has(key)) continue;
+      set.add(key);
+      (docs[pid] ||= []).push({ code, name: collapse(r.name), deptCode: collapse(r.deptCode), khoiCode: collapse(r.khoiCode), banName: collapse(r.banName), source: 'import' });
+    }
   }
   const multiName = [...namesByCode].filter(([, m]) => m.size > 1).map(([code, m]) => ({ code, names: [...m.values()] }));
   const multiProject = [...projByCode].filter(([, s]) => s.size > 1).map(([code, s]) => ({ code, projectIds: [...s] }));

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
 import {
-  parseCoreTeamWorkbook, mapSheetProjects, buildCoreTeamDocs, diffCoreTeam, addMember, updateMember, removeMember,
+  parseCoreTeamWorkbook, mapSheetProjects, mapSheetAliases, squashText, buildCoreTeamDocs, diffCoreTeam, addMember, updateMember, removeMember,
   findCodeInOtherProjects, coreTeamRowsWithStatus, type Member,
 } from '../lib/vnext/coreTeam';
 
@@ -182,5 +182,46 @@ describe('thành viên không mã (từ file)', () => {
     expect(removeMember(ms, '', 'không mã a').map((m) => m.name)).toEqual(['Không Mã B']);
     const u = updateMember(ms, '', { code: 'MH0100', name: 'Không Mã A' }, 'u', 't', 'Không Mã A');
     expect(u.map((m) => m.code)).toEqual(['MH0100', '']);
+  });
+});
+
+describe('MC-19c khớp gọn + 1 tên file → nhiều dự án', () => {
+  const P = [
+    { id: 'V1', name: 'VINHOMES SAIGON PARK' }, { id: 'V2', name: 'VINHOMES SAIGON PARK - CT' },
+    { id: 'M1', name: 'MASTERI SKY  QUARTER' },
+    { id: 'MP', name: 'MAISON PRIVÉE' }, { id: 'WC', name: 'THE WINSOR COLLECTION' },
+  ];
+  it('SÀI GÒN PARK tự khớp SAIGON PARK, không khớp - CT', () => {
+    const m = mapSheetProjects(['VINHOMES SÀI GÒN PARK', 'VINHOMES SÀI GÒN PARK - CT', 'MASTERI SKY QUARTER', 'Vinhomes Saigon-Park.'], P);
+    expect(m['VINHOMES SÀI GÒN PARK']).toMatchObject({ projectId: 'V1', reason: 'normalized' });
+    expect(m['VINHOMES SÀI GÒN PARK - CT']).toMatchObject({ projectId: 'V2', reason: 'normalized' });
+    expect(m['MASTERI SKY QUARTER']).toMatchObject({ projectId: 'M1' });
+    expect(m['Vinhomes Saigon-Park.']).toMatchObject({ projectId: 'V1', reason: 'normalized' });
+    expect(squashText('SAIGON PARK')).not.toBe(squashText('SAIGON PARK - CT'));
+  });
+  it('khớp gọn nhiều dự án → ambiguous', () => {
+    const m = mapSheetProjects(['A B'], [{ id: '1', name: 'A-B' }, { id: '2', name: 'A.B' }]);
+    expect(m['A B']).toEqual({ projectId: null, candidates: ['1', '2'], reason: 'ambiguous' });
+  });
+  const SN = 'Maison Privee + The Windsor Collection';
+  const rows = (n = 15) => Array.from({ length: n }, (_, i) => ({ code: 'MH' + String(1000 + i), name: 'Mẫu ' + i, deptCode: 'P', khoiCode: 'K', sheetProjectName: SN, banName: 'B' }));
+  it('alias Maison → 2 dự án, thành viên có ở cả hai', () => {
+    const al = mapSheetAliases([SN], P);
+    expect(al[SN].projectIds).toEqual(['MP', 'WC']);
+    const res = buildCoreTeamDocs(rows(), { [SN]: al[SN].projectIds });
+    expect(res.docs.MP).toHaveLength(15); expect(res.docs.WC).toHaveLength(15);
+    expect(res.docs.MP.map((x) => x.code)).toEqual(res.docs.WC.map((x) => x.code));
+    expect(res.warnings.unmapped).toEqual([]);
+  });
+  it('alias nhận cả WINDSOR; thiếu 1 dự án → không áp dụng', () => {
+    expect(mapSheetAliases([SN], [P[3], { id: 'WD', name: 'The Windsor Collection' }])[SN].projectIds).toEqual(['MP', 'WD']);
+    expect(mapSheetAliases([SN], P.slice(0, 4))[SN]).toBeUndefined();
+  });
+  it('mapping nhiều dự án thủ công + tương thích dạng cũ', () => {
+    const res = buildCoreTeamDocs(rows(2), { [SN]: ['X', 'Y', 'X'] });
+    expect(Object.keys(res.docs).sort()).toEqual(['X', 'Y']); expect(res.docs.X).toHaveLength(2);
+    expect(Object.keys(buildCoreTeamDocs(rows(2), { [SN]: 'Z' }).docs)).toEqual(['Z']);
+    expect(Object.keys(buildCoreTeamDocs(rows(2), { [SN]: { projectId: 'Z' } }).docs)).toEqual(['Z']);
+    expect(buildCoreTeamDocs(rows(2), { [SN]: [] }).warnings.unmapped).toEqual([SN]);
   });
 });
