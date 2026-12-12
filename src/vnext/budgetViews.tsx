@@ -3,6 +3,7 @@ import { lockBlock, useLocks, pastBlock } from './locks';
 const PastTag = () => <span data-testid="vn-past-locked" title="Kỳ đã qua — chỉ Super Admin được sửa / xoá" className="inline-flex items-center rounded-full border border-[#D5DCE5] bg-[var(--mh-surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--mh-text-2)] mr-1">🔒 Kỳ đã khoá</span>;
 import React, { useMemo, useState } from 'react';
 import { Card, Btn, Badge, Th, Td, Field, Select, MoneyInput, Input, Modal, Kpi, Empty, LoadingBlock, fmt, fmtM, vnTime, useToast, SearchSelect, StickyFormBar } from './ui';
+import { SupportNoteInline, PctNoteBtn } from './SupportNote';
 import { type VCtx, isAdm, gdkdTeams, projectName, teamName, blockName, userName, teamsOfBlock, blockOfTeam } from './ctx';
 import { asArr } from './ctx';
 import { summarizeTeam, summarizeBlock, blockTeamIds, checkEdit, isNsLinePaid, canRegisterAsUser, canRegisterUserNs, canRegisterAsKhoi, type NsLine, type ProjectRow, legacyOf } from '../../lib/vnext/budget';
@@ -23,15 +24,23 @@ import { PayGateBanner } from './SupportViews';
 import { useMyKyc } from './KycViews';
 import { accountsOf, defaultAccount, snapOf, snapLabel, maskTail, hasPayInfo } from '../../lib/vnext/kyc';
 
-/** Cột «Tỉ lệ hỗ trợ MKT» = Base % của dự án theo kỳ đang xem (cuối kỳ 20/M). Riêng dự án → Ban; không có lịch sử bao phủ kỳ → tỉ lệ hiện tại. */
+/** Cột «Tỉ lệ hỗ trợ MKT» = % của dự án theo kỳ đang xem (cuối kỳ 20/M). Kỳ < 12/2026: riêng dự án → Ban; từ 12/2026 chỉ riêng dự án + nút «i» ghi chú. */
 const PctTh = () => <Th r><span className="hidden sm:inline">Tỉ lệ hỗ trợ MKT</span><span className="sm:hidden">% HT MKT</span></Th>;
 function PctTd({ c, pid, period }: { c: VCtx; pid: string; period: string }) {
-  const e = baseSupportPctAtPeriod(c.projects.find((p) => p.id === pid), c.banKds || [], period);
+  const proj = c.projects.find((p) => p.id === pid);
+  const e = baseSupportPctAtPeriod(proj, c.banKds || [], period);
   const tip = !e ? undefined : [
-    e.source === 'ban' ? 'Theo tỉ lệ chung của Ban KD' : 'Tỉ lệ Base riêng của dự án',
+    e.source === 'ban' ? 'Theo tỉ lệ chung của Ban KD' : 'Tỉ lệ riêng của dự án',
     e.fallback === 'current' ? 'Không có lịch sử bao phủ kỳ — đang hiện tỉ lệ hiện tại' : null,
   ].filter(Boolean).join('. ');
-  return <Td r className="whitespace-nowrap" data-testid="vn-pct-cell">{e ? <span title={tip}>{fmtPct(e.pct)}{e.fallback === 'current' ? <span className="text-[10px] text-[var(--mh-text-3)] ml-0.5">*</span> : null}</span> : <span className="text-[var(--mh-text-3)]">—</span>}</Td>;
+  return <Td r className="whitespace-nowrap" data-testid="vn-pct-cell">{e ? <span title={tip}>{fmtPct(e.pct)}{e.fallback === 'current' ? <span className="text-[10px] text-[var(--mh-text-3)] ml-0.5">*</span> : null}</span> : <span className="text-[var(--mh-text-3)]">—</span>}<PctNoteBtn project={proj} period={period} /></Td>;
+}
+
+/** Thẻ mobile: dòng «Tỉ lệ hỗ trợ MKT» (cùng logic PctTd desktop) + nút «i» ghi chú (PctNoteBtn). */
+export function MobilePct({ c, pid, period }: { c: VCtx; pid: string; period: string }) {
+  const proj = c.projects.find((p) => p.id === pid);
+  const e = baseSupportPctAtPeriod(proj, c.banKds || [], period);
+  return <div className="text-[12px] text-[var(--mh-text-2)]" data-testid="vn-pct-mobile">Tỉ lệ hỗ trợ MKT: {e ? <b>{fmtPct(e.pct)}{e.fallback === 'current' ? <span className="text-[10px] text-[var(--mh-text-3)] ml-0.5">*</span> : null}</b> : '—'}<PctNoteBtn project={proj} period={period} /></div>;
 }
 
 /** Khung đăng ký / sửa NS: CHỈ theo «Thời gian MỞ» (vnLocks/current) + khoá kỳ đã qua; Super Admin luôn mở (giống rules vnOpen). */
@@ -150,6 +159,7 @@ export function MyRegistration({ c, period, lines, linesLoaded = true }: { c: VC
           <Field label="Tài khoản nhận tiền"><PaySelect value={payId} onChange={setPayId} testId="vn-reg-pay" /></Field>
           <div className="hidden sm:block"><Btn primary onClick={add} disabled={!open}>+ Thêm</Btn></div>
         </div>
+        <SupportNoteInline c={c} projectId={pid} />
         {showCoImpl && (
           <div className="mt-2">
             <Field label="Người cùng triển khai (nếu có — tối đa 1 người, nhập đầy đủ Họ và tên)">
@@ -172,6 +182,7 @@ export function MyRegistration({ c, period, lines, linesLoaded = true }: { c: VC
               return (
                 <div key={l.id} className="rounded-xl border border-[var(--mh-border,var(--mh-border))] bg-[var(--mh-surface,#fff)] p-3 space-y-1.5">
                   <div className="flex items-start gap-2"><div className="font-semibold text-[14px] flex-1 min-w-0 truncate">{projectName(c, l.projectId)}</div><SupportBadge status={st(l)} /></div>
+                  <MobilePct c={c} pid={l.projectId} period={period} />
                   <div className="text-[18px] font-bold tabular-nums">{edit[l.id] != null ? <MoneyInput value={edit[l.id]} onChange={(v: number) => setEdit({ ...edit, [l.id]: v })} className="w-full" /> : <>{fmt(l.amount)} đ</>}</div>
                   <div className="text-[11px] text-[var(--mh-text-2,var(--mh-text-2))]" data-testid="vn-line-pay">TK nhận: {edit[l.id] != null ? <PaySelect value={editPay[l.id] || l.payAccount?.id || ''} onChange={(v) => setEditPay({ ...editPay, [l.id]: v })} testId="vn-edit-pay" /> : (l.payAccount ? snapLabel(l.payAccount) : defAcc ? snapLabel(snapOf(defAcc)) + ' (mặc định)' : '—')}</div>
                   {showCoImpl && <div className="text-[11px] text-[var(--mh-text-2)]" data-testid="vn-line-coimpl">Người cùng triển khai: {edit[l.id] != null ? <Input value={editCo[l.id] ?? l.coImplementer ?? ''} onChange={(e: any) => setEditCo({ ...editCo, [l.id]: e.target.value })} placeholder="Họ và tên" className="mt-1 h-8" /> : (l.coImplementer || '—')}</div>}
@@ -371,6 +382,7 @@ export function TeamBudget({ c, teamId, period, lines, linesLoaded = true, readO
       <Modal open={!!supp} onClose={() => setSupp(null)} title="NS bổ sung GĐKD (dòng chung của Phòng)" footer={<><Btn onClick={() => setSupp(null)}>Huỷ</Btn><Btn primary onClick={saveSupp}>Lưu</Btn></>}>
         {supp && <div className="space-y-3">
           <Field label="Dự án">{supp.line || (supp.projectId && sum.rows.some((r) => r.projectId === supp.projectId)) ? <div className="text-[13px] font-medium">{projectName(c, supp.projectId)}</div> : <SearchSelect value={supp.projectId} onChange={(v: string) => setSupp({ ...supp, projectId: v })} options={projectOptions(c)} className="w-full" />}</Field>
+          <SupportNoteInline c={c} projectId={supp.projectId} />
           <Field label="Số tiền bổ sung (đ)"><MoneyInput value={supp.amount} onChange={(v: number) => setSupp({ ...supp, amount: v })} /></Field>
           <div className="text-[12px] text-[var(--mh-text-2)]">Mọi GĐKD của Phòng cùng sửa dòng này; lịch sử ghi rõ ai sửa.</div>
         </div>}
@@ -488,6 +500,7 @@ export function KhoiBudget({ c, blockIds, period, lines, linesLoaded = true, def
       <Modal open={!!supp} onClose={() => setSupp(null)} title="NS bổ sung GĐK" footer={<><Btn onClick={() => setSupp(null)}>Huỷ</Btn><Btn primary onClick={saveSupp}>Lưu</Btn></>}>
         {supp && <div className="space-y-3">
           <Field label="Dự án">{supp.line ? <div className="text-[13px] font-medium">{projectName(c, supp.projectId)}</div> : <SearchSelect value={supp.projectId} onChange={(v: string) => setSupp({ ...supp, projectId: v })} options={projectOptions(c)} className="w-full" />}</Field>
+          <SupportNoteInline c={c} projectId={supp.projectId} />
           <Field label="Số tiền (đ)"><MoneyInput value={supp.amount} onChange={(v: number) => setSupp({ ...supp, amount: v })} /></Field>
         </div>}
       </Modal>
@@ -549,6 +562,7 @@ export function KhoiRegistration({ c, period, lines, linesLoaded = true, blockId
           <Field label="Ngân sách (đ)"><MoneyInput value={amt} onChange={setAmt} disabled={!open} /></Field>
           <Btn primary onClick={add} disabled={!open}>+ Thêm</Btn>
         </div>
+        <SupportNoteInline c={c} projectId={pid} />
         {showCoImpl && (
           <div className="mt-2">
             <Field label="Người cùng triển khai (nếu có — tối đa 1 người, nhập đầy đủ Họ và tên)">
