@@ -1884,6 +1884,8 @@ export default function AuthenticatedApp() {
   // are NOT this role; they keep the old behaviour.
   const isTruongBanKd = effectiveRoleKey === 'truong_ban_kd';
   const isPhoBanKd = effectiveRoleKey === 'pho_ban_kd';
+  // MC-21: bộ lọc Core team ở Nghiệm thu MKT (Trưởng/Phó Ban chỉ bật ở màn Báo cáo NT / Ban).
+  const showNtCoreFilter = isAdmin || isSuperAdmin || isMod || isAccountant || isGDKhoi || isTroLyKhoi;
   // GĐ Khối / Trợ lý Khối → only "Quản lý Khối"; Trưởng ban KD → only "Quản lý Ban KD".
   // Enforced by role regardless of rolePermissions toggles (null until the profile is loaded).
   const lockedScreen = useMemo(
@@ -15976,6 +15978,7 @@ export default function AuthenticatedApp() {
                     user={user}
                     userProfile={userProfile}
                     isGDKhoi={isGDKhoi}
+                    showCoreFilter={showNtCoreFilter}
                     isTroLyKhoi={isTroLyKhoi}
                     isAssistant={isAssistant}
                     myBlock={myBlock}
@@ -18038,6 +18041,7 @@ export default function AuthenticatedApp() {
                         user={user}
                         userProfile={userProfile}
                         isGDKhoi={isGDKhoi}
+                        showCoreFilter={showNtCoreFilter}
                         isTroLyKhoi={isTroLyKhoi}
                         isAssistant={isAssistant}
                         myBlock={myBlock}
@@ -21686,6 +21690,7 @@ export default function AuthenticatedApp() {
                     user={user}
                     userProfile={userProfile}
                     isGDKhoi={isGDKhoi}
+                    showCoreFilter={showNtCoreFilter}
                     isTroLyKhoi={isTroLyKhoi}
                     isAssistant={isAssistant}
                     myBlock={myBlock}

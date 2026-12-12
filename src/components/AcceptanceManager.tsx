@@ -98,6 +98,8 @@ import { ntMktExcelMoneyCols } from '../../lib/vnext/ntMktExcelCols';
 import { canExportNtKyc, EMPTY_KYC_CELLS, kycCellsFor, withKycCols, prepareKycExport, buildNtMktWorksheet } from '../../lib/vnext/ntKycExcel';
 import { KYC_COLLECTION } from '../../lib/vnext/kyc';
 import { showNtImageUpload, showNtInvoiceUpload } from '../lib/ntUploadGate';
+import { useCoreTeamIndex } from '../vnext/useCoreTeamIndex';
+import { ntCoreStatusOf, matchesCoreFilter, summarizeCore, coreLabel, coreFilterName, CORE_FILTER_OPTIONS_NT, type CoreFilter } from '../../lib/vnext/coreTeamIndex';
 
 export const AcceptanceManager = React.memo(({ 
   isAdmin, isSuperAdmin, isMod, isAccountant, user, userProfile,
@@ -106,7 +108,8 @@ export const AcceptanceManager = React.memo(({
   teams = [], allUsers = [], projects = [], regions = [], acceptances: acceptancesRaw = [], teamMap = {}, projectMap = {}, 
   formatCurrency, getMarketingMonth, handleFirestoreError, formatCurrencyInput,
   uniqueTeams = [], blocks = [],
-  ntCtx = null, canUploadImages = false, ntRequiredFrom = null, canApproveSupplement: propCanApproveSupp
+  ntCtx = null, canUploadImages = false, ntRequiredFrom = null, canApproveSupplement: propCanApproveSupp,
+  showCoreFilter = false,
 }: any) => {
   // Duyệt «Nghiệm thu bổ sung»: mặc định Admin / Super Admin (khớp luật Firestore isAdmin()).
   // Quyết định 24/10: CHỈ Super Admin duyệt / từ chối / đặt lại bản bổ sung (kể cả sau khoá ngày 27).
@@ -183,6 +186,11 @@ export const AcceptanceManager = React.memo(({
     return /^[0-9]{4}-[0-9]{2}$/.test(m) ? m >= '2026-11' : true;
   }, [acceptanceMonthFilter]);
   const [acceptanceProjectFilter, setAcceptanceProjectFilter] = useState('all');
+  // MC-21: bộ lọc Core team (chỉ đọc coreTeam + employeeCodes một lần khi được bật).
+  const [coreFilter, setCoreFilter] = useState<CoreFilter>('');
+  const coreSt = useCoreTeamIndex({ db }, !!showCoreFilter);
+  const coreIndex = showCoreFilter ? coreSt.index : null;
+  const activeCoreFilter: CoreFilter = coreIndex ? coreFilter : '';
   const [acceptanceTeamFilter, setAcceptanceTeamFilter] = useState('all');
   const [acceptanceBlockFilter, setAcceptanceBlockFilter] = useState('all');
   const [acceptanceRegionFilter, setAcceptanceRegionFilter] = useState('all');
@@ -684,6 +692,9 @@ export const AcceptanceManager = React.memo(({
         if (!matchesProjectFilter(a, acceptanceProjectFilter, projects)) return false;
       }
 
+      // Core team (MC-21)
+      if (activeCoreFilter && !matchesCoreFilter(ntCoreStatusOf(coreIndex, a), activeCoreFilter)) return false;
+
       // Search term
       if (query) {
         const blkInfo = resolveBlockForTeam(tm || a, blocks, teams, teamLookup.findTeam);
@@ -713,7 +724,7 @@ export const AcceptanceManager = React.memo(({
         ? String(valA).localeCompare(String(valB))
         : String(valB).localeCompare(String(valA));
     });
-  }, [suppView, ntKind, suppStatusFilter, acceptances, acceptanceMonthFilter, acceptanceBlockFilter, acceptanceTeamFilter, acceptanceProjectFilter, debouncedAcceptanceSearch, sortConfig, teams, blocks, teamLookup, projectLookup, isGDKorAssistant, activeTargetBlock]);
+  }, [suppView, ntKind, suppStatusFilter, acceptances, acceptanceMonthFilter, acceptanceBlockFilter, acceptanceTeamFilter, acceptanceProjectFilter, debouncedAcceptanceSearch, sortConfig, teams, blocks, teamLookup, projectLookup, isGDKorAssistant, activeTargetBlock, activeCoreFilter, coreIndex]);
 
   const displayedRecords = filteredAcceptances;
 
@@ -724,7 +735,7 @@ export const AcceptanceManager = React.memo(({
   // Reset page to 1 whenever filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [acceptanceMonthFilter, acceptanceBlockFilter, acceptanceTeamFilter, acceptanceProjectFilter, debouncedAcceptanceSearch]);
+  }, [acceptanceMonthFilter, acceptanceBlockFilter, acceptanceTeamFilter, acceptanceProjectFilter, debouncedAcceptanceSearch, activeCoreFilter]);
 
   const totalPages = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(filteredAcceptances.length / (pageSize as number)));
 
@@ -1496,6 +1507,7 @@ export const AcceptanceManager = React.memo(({
         'GĐKD': a.gdkdName || '',
         'NGƯỜI PHỤ TRÁCH': implementerLabel(a) || '',
         'DỰ ÁN': a.projectName || '',
+        ...(coreIndex ? { 'CORE TEAM': coreLabel(ntCoreStatusOf(coreIndex, a)) } : {}),
         ...ntMktExcelMoneyCols(comp),
         'SỐ LEAD': comp.cnNopTien,
         'TRẠNG THÁI': a.status || 'Đã nghiệm thu',
@@ -1902,7 +1914,7 @@ export const AcceptanceManager = React.memo(({
       {/* 🔍 Filters Card */}
       <Card className="border-none shadow-sm bg-[var(--mh-surface)] rounded-3xl overflow-visible">
         <CardHeader className="p-4 pb-2 border-b border-[var(--mh-border)]">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3">
+          <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 ${showCoreFilter ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-3`}>
             {/* Search */}
             <div className="space-y-1">
               <Label className="text-[10px] font-black text-[var(--mh-text-3)] uppercase tracking-wider ml-1">Tìm kiếm</Label>
@@ -1978,7 +1990,31 @@ export const AcceptanceManager = React.memo(({
                 contentClassName="max-h-72 w-[280px] sm:w-[320px]"
               />
             </div>
+
+            {/* Filter Core team (MC-21) */}
+            {showCoreFilter && (
+              <div className="space-y-1" title={coreSt.error ? 'Không tải được Core team' : undefined}>
+                <Label className="text-[10px] font-black text-[var(--mh-text-3)] uppercase tracking-wider ml-1">Core team</Label>
+                <Select value={coreFilter || 'all'} onValueChange={(v: string) => setCoreFilter(v === 'all' ? '' : (v as CoreFilter))} disabled={!coreIndex}>
+                  <SelectTrigger className="h-8 bg-[var(--mh-surface-2)] border-[var(--mh-border)] rounded-xl text-xs font-bold" data-testid="nt-f-core">
+                    <SelectValue placeholder="Tất cả" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CORE_FILTER_OPTIONS_NT.map((o) => (<SelectItem key={o.value || 'all'} value={o.value || 'all'}>{o.label}</SelectItem>))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </div>
+          {activeCoreFilter && (() => {
+            const sm = summarizeCore(displayedRecords, (a: any) => (ntCountsInTotals(a) ? getRowComputed(a).grandTotal : 0));
+            return (
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs rounded-xl border border-[var(--mh-border)] bg-[var(--mh-surface-2)] px-3 py-1.5" data-testid="nt-core-summary">
+                <span>Đang lọc: <b>{coreFilterName(activeCoreFilter)}</b> · {sm.n} hồ sơ · tổng tiền nghiệm thu <b>{formatCurrency ? formatCurrency(sm.amount) : sm.amount.toLocaleString('vi-VN')}</b></span>
+                <Button size="sm" variant="outline" className="h-6 rounded-lg text-[10px] font-bold" onClick={() => setCoreFilter('')} data-testid="nt-core-summary-clear">Bỏ lọc</Button>
+              </div>
+            );
+          })()}
 
           {/* Bulk Selection Notification Bar */}
           {canDelete && selectedAcceptanceIds.length > 0 && (
@@ -2368,6 +2404,7 @@ export const AcceptanceManager = React.memo(({
                         onAssignImplementer={canEdit ? handleAssignImplementer : undefined}
                         onAssignTeam={canEdit ? handleAssignTeam : undefined}
                         onAssignManual={canManualAssignee ? handleAssignManual : undefined}
+                        coreKey={coreIndex ? (() => { const st = ntCoreStatusOf(coreIndex, item); return st.status === 'core' && st.selfDeclared ? 'core-self' : st.status; })() : ''}
                       />
                     );
                   })

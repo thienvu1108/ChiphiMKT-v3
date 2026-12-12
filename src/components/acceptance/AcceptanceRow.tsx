@@ -71,6 +71,8 @@ interface RowProps {
   nsSupport?: Record<string, Partial<Support> | undefined>;
   /** Bố cục cột từ T11/2026. */
   newLayout?: boolean;
+  /** MC-21: nhãn Core team của Người phụ trách ('' = không hiện). */
+  coreKey?: '' | 'core' | 'core-self' | 'outside' | 'unknown';
 }
 
 export const AcceptanceRow: React.FC<RowProps> = React.memo(({
@@ -114,6 +116,7 @@ export const AcceptanceRow: React.FC<RowProps> = React.memo(({
   noNsFlag = false,
   nsSupport,
   newLayout = false,
+  coreKey = '',
 }) => {
   const [manualOpen, setManualOpen] = useState<'' | 'view' | 'edit'>('');
   // Local edit state to ensure typing inside edit row is 100% instant and doesn't re-render parent/other rows
@@ -770,6 +773,14 @@ export const AcceptanceRow: React.FC<RowProps> = React.memo(({
           <span className="truncate block" data-testid="nt-implementer-text">{implementerLabel(item) || '-'}</span>
         )}
         {onAssignManual && <ManualAssigneeDialog open={manualOpen === 'view'} initial={isManualImplementer(item) ? item.implementerName : ''} onClose={() => setManualOpen('')} onSave={(n) => onAssignManual(item, n)} />}
+        {coreKey && (
+          <div className="mt-0.5 flex flex-wrap items-center gap-1" data-testid="nt-core-badge" data-core={coreKey === 'core-self' ? 'core' : coreKey}>
+            {(coreKey === 'core' || coreKey === 'core-self') && <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-emerald-50 text-emerald-700 border-emerald-200 font-bold">Core team</Badge>}
+            {coreKey === 'core-self' && <span className="text-[10px] font-semibold px-1.5 rounded-full bg-amber-50 text-amber-700" title="Mã NV tự khai, chưa xác minh">tự khai</span>}
+            {coreKey === 'outside' && <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-slate-100 text-slate-600 border-slate-200 font-bold">Ngoài Core team</Badge>}
+            {coreKey === 'unknown' && <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-slate-50 text-slate-400 border-slate-100 font-semibold" title="Hồ sơ không có tài khoản người phụ trách">Không xác định</Badge>}
+          </div>
+        )}
       </TableCell>
 
       {/* Col: NGƯỜI CÙNG TRIỂN KHAI — đồng bộ từ Đăng ký MKT (ưu tiên giá trị đã lưu) */}

@@ -1491,7 +1491,8 @@ export const BanKdManagementView: React.FC<BanKdManagementViewProps> = ({
           </div>
 
           {/* Reusable AcceptanceManager scoped to Ban KD Projects */}
-          <AcceptanceManager 
+          <AcceptanceManager
+            showCoreFilter={true}
             ntRequiredFrom={ntRequiredFrom}
             allUsers={allUsers}
             ntCtx={ntCtx}

@@ -11,6 +11,9 @@ import type { NsLine } from '../../lib/vnext/budget';
 import { periodLabel, VNEXT_PERIOD_CUTOVER } from '../../lib/vnext/period';
 import { type VCtx, projectName, blockName, userName } from './ctx';
 import { Card, Btn, fmt, useToast } from './ui';
+import { useCoreTeamIndex } from './useCoreTeamIndex';
+import { CoreBadge, CoreSummary, CORE_ERR_TITLE } from './CoreTeamBits';
+import { coreStatusOf, matchesCoreFilter, summarizeCore, CORE_FILTER_OPTIONS_NS, type CoreFilter } from '../../lib/vnext/coreTeamIndex';
 import { deputyBlocked, approverLog, type BanApproverRole } from '../lib/banApprover';
 import { groupByProject, matchesBlock, bulkSummary, projectBulkTargets, needsBulkConfirm, validBanReason } from '../lib/banNsFilters';
 
@@ -129,12 +132,18 @@ export function BanNsApprovePanel({
     return o;
   }, [allRows]);
 
+  // MC-21: bộ lọc Core team (panel chỉ hiện cho Ban/Admin → luôn bật). Các chip đếm trạng thái giữ số KHÔNG lọc Core.
+  const [coreFilter, setCoreFilter] = useState<CoreFilter>('');
+  const coreSt = useCoreTeamIndex(c, true);
+  const coreOf = (r: Row) => coreStatusOf(coreSt.index, r.line.ownerUid, r.line.projectId);
+  const coreF: CoreFilter = coreSt.index ? coreFilter : '';
   const rows = useMemo(() => {
-    if (banFilter === 'all') return allRows;
-    if (banFilter === 'todo') return allRows.filter((r) => r.ban === 'pending');
-    if (banFilter === 'approved') return allRows.filter(countedAsApproved);
-    return allRows.filter((r) => r.ban === banFilter);
-  }, [allRows, banFilter]);
+    const base: Row[] = banFilter === 'all' ? allRows
+      : banFilter === 'todo' ? allRows.filter((r) => r.ban === 'pending')
+      : banFilter === 'approved' ? allRows.filter(countedAsApproved)
+      : allRows.filter((r) => r.ban === banFilter);
+    return coreF ? base.filter((r) => matchesCoreFilter(coreStatusOf(coreSt.index, r.line.ownerUid, r.line.projectId), coreF)) : base;
+  }, [allRows, banFilter, coreF, coreSt.index]);
 
   const groups: KhoiGroup[] = useMemo(() => {
     const m = new Map<string, KhoiGroup>();
@@ -351,7 +360,15 @@ export function BanNsApprovePanel({
             {FILTER_LABEL[f]} ({counts[f]}){f === 'approved' && ` · ${fmt(counts.approvedAmount)} đ`}
           </button>
         ))}
+        <label className="flex items-center gap-1.5 text-[12px] text-[var(--mh-text-2)] sm:ml-2" title={coreSt.error ? CORE_ERR_TITLE : undefined}>
+          Core team
+          <select value={coreFilter} disabled={!coreSt.index} onChange={(e) => setCoreFilter(e.target.value as CoreFilter)} data-testid="vn-ban-f-core"
+            className="h-11 md:h-8 px-2 rounded-lg border border-[var(--mh-border)] bg-[var(--mh-surface,#fff)] text-[12px]">
+            {CORE_FILTER_OPTIONS_NS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </label>
       </div>
+      {coreF && <div className="px-3 py-2 border-b border-[var(--mh-navy-100,var(--mh-navy-100))]"><CoreSummary filter={coreF} {...summarizeCore<Row>(rows, (r) => Number(r.line.amount) || 0)} unit="khoản" onClear={() => setCoreFilter('')} testId="vn-core-summary" /></div>}
 
       <div className="px-3 py-2 flex flex-wrap items-center gap-1.5 border-b border-[var(--mh-navy-100,var(--mh-navy-100))]" data-testid="vn-ban-group-mode">
         <span className="text-[12px] text-[var(--mh-text-2)] mr-1">Sắp xếp:</span>
@@ -422,7 +439,7 @@ export function BanNsApprovePanel({
                               <tbody>
                                 {sub.map((r) => (
                                   <tr key={r.line.id} className="border-t border-[var(--mh-border)]" data-testid="vn-ban-approve-row" data-line={r.line.id} data-ban={r.ban}>
-                                    <td data-label="Người ĐK" className="p-2 pl-10 font-medium">{r.line.ownerName || userName(c, r.line.ownerUid)}{r.line.kind === 'khoi' ? <span className="ml-1 text-[10px] text-[var(--mh-text-2)]">NS Khối</span> : null}</td>
+                                    <td data-label="Người ĐK" className="p-2 pl-10 font-medium">{r.line.ownerName || userName(c, r.line.ownerUid)}{r.line.kind === 'khoi' ? <span className="ml-1 text-[10px] text-[var(--mh-text-2)]">NS Khối</span> : null}{coreSt.index && <CoreBadge s={coreOf(r)} testId="vn-core-badge" />}</td>
                                     <td data-label="Kỳ" className="p-2 whitespace-nowrap">{periodLabel(r.line.period)}</td>
                                     <td data-label="Số tiền cần duyệt" className="p-2 text-right tabular-nums font-bold text-[var(--mh-text)]">{fmt(r.line.amount)}</td>
                                     <td data-label="Trạng thái Ban" className="p-2 whitespace-nowrap">
@@ -499,7 +516,7 @@ export function BanNsApprovePanel({
                               <tbody>
                                 {p.rows.map((r) => (
                                   <tr key={r.line.id} className="border-t border-[var(--mh-border)]" data-testid="vn-ban-approve-row" data-line={r.line.id} data-ban={r.ban}>
-                                    <td className="p-2 pl-12 font-medium">{r.line.ownerName || userName(c, r.line.ownerUid)}{r.line.kind === 'khoi' ? <span className="ml-1 text-[10px] text-[var(--mh-text-2)]">NS Khối</span> : null}</td>
+                                    <td className="p-2 pl-12 font-medium">{r.line.ownerName || userName(c, r.line.ownerUid)}{r.line.kind === 'khoi' ? <span className="ml-1 text-[10px] text-[var(--mh-text-2)]">NS Khối</span> : null}{coreSt.index && <CoreBadge s={coreOf(r)} testId="vn-core-badge" />}</td>
                                     <td className="p-2 whitespace-nowrap">{periodLabel(r.line.period)}</td>
                                     <td className="p-2 text-right tabular-nums font-semibold">{fmt(r.line.amount)}</td>
                                     <td className="p-2 whitespace-nowrap">
