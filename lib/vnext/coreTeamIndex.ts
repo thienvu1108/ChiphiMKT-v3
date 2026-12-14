@@ -88,6 +88,16 @@ export function canUseCoreFilter(role: unknown): boolean {
   return k === 'admin' || k === 'super_admin' || k === 'mod' || k === 'accountant' || k === 'gd_khoi' || k === 'tro_ly_khoi';
 }
 
+export type CoreScreen = 'admin' | 'khoi' | 'ban' | 'phong';
+/** MC-22: ô lọc Core team theo màn. GĐKD chỉ ở màn Phòng (dữ liệu đã giới hạn theo Phòng); Trưởng/Phó Ban chỉ ở màn Ban. */
+export function canUseCoreFilterAt(role: unknown, screen: CoreScreen, opts: { isBanLeader?: boolean; isBanDeputy?: boolean } = {}): boolean {
+  if (canUseCoreFilter(role)) return true;
+  const k = normalizeRoleKey(role);
+  if (screen === 'ban') return !!(opts.isBanLeader || opts.isBanDeputy || k === 'truong_ban_kd' || k === 'pho_ban_kd');
+  if (screen === 'phong') return k === 'gdkd';
+  return false;
+}
+
 export const CORE_FILTER_OPTIONS_NS = [
   { value: '', label: 'Tất cả' }, { value: 'core', label: 'Core team' }, { value: 'outside', label: 'Ngoài Core team' },
 ];
