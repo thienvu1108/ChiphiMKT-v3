@@ -205,7 +205,7 @@ import { needsEmployeeCode } from '../lib/vnext/employeeCode';
 import { NameReqButton, NameReqBulkBar, useNameReqMap, nameReqUidOf } from './vnext/nameRequest';
 import { useCoreTeamIndex } from './vnext/useCoreTeamIndex';
 import { EmpCodeCell } from './vnext/CoreTeamBits';
-import { employeeCodeListFilter } from '../lib/vnext/employeeCode';
+import { employeeCodeListFilter, empCodeProfileLine } from '../lib/vnext/employeeCode';
 import { PayGateBanner } from './vnext/SupportViews';
 import { NotificationBell, GlobalSearch, LockBanner, RoleHome, LocksPage, ErrorLogPage, UsageStatsPage, useClientTelemetry } from './vnext/batchViews';
 import { FOCUS_KEY } from './vnext/notify';
@@ -12967,6 +12967,11 @@ export default function AuthenticatedApp() {
       onNavigate={handleShellNavigate}
       userName={(userProfile as any)?.fullName || user?.displayName}
       userEmail={user?.email}
+      empCodeNode={userProfile ? (() => { const l = empCodeProfileLine(userProfile); return (
+        <div className="mt-0.5 text-[11px] text-[var(--mh-text-2)]" data-testid="vn-profile-empcode">
+          <div>{l.text}</div>
+          {l.hint && <div className="text-[10px] text-[#B45309] whitespace-normal">{l.hint}</div>}
+        </div>); })() : undefined}
       onRenameSelf={userProfile && (vctx.role === 'super_admin' || vnCan(vctx, 'vn.users.rename_self')) ? () => setSelfRenameOpen(true) : undefined}
       onOpenKyc={userProfile && !vnGate ? () => setKycOpen(true) : undefined}
       screenTitle={getActiveTabLabel(activeTab) || 'ChiphiMKT'}

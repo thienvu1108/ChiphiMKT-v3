@@ -79,3 +79,11 @@ export function employeeCodeListFilter(user: any, index: Pick<CoreIndex, 'projec
     default: return true;
   }
 }
+
+/** MC-22: dòng «Mã NV» ở hồ sơ cá nhân (chỉ đọc). hint chỉ khi tự khai (quyết định 6A). */
+export function empCodeProfileLine(user: any): { text: string; hint: string } {
+  const st = employeeCodeStatus(user);
+  if (st === 'none') return { text: 'Mã NV: chưa cập nhật', hint: '' };
+  const text = `Mã NV: ${normalizeEmployeeCode(user.employeeCode)} · ${employeeCodeStatusLabel(st)}`;
+  return { text, hint: st === 'self' ? 'Mã NV chưa xác minh — cập nhật Thông tin thanh toán (CCCD) để Admin đối chiếu' : '' };
+}

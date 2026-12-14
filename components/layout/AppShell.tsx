@@ -57,6 +57,8 @@ type Props = {
   onLogout?: () => void;
   /** Mở hộp «Đổi tên» của chính mình (menu tài khoản). */
   onRenameSelf?: () => void;
+  /** MC-22: dòng «Mã NV» của chính mình (chỉ đọc) hiện dưới tên ở menu tài khoản. */
+  empCodeNode?: React.ReactNode;
   onOpenKyc?: () => void;
   onOpenSearch?: () => void;
   /** Hide the global search (roles locked to a single screen). */
@@ -116,6 +118,7 @@ export function AppShell({
   pendingSupportCount = 0,
   onLogout,
   onRenameSelf,
+  empCodeNode,
   onOpenKyc,
   onOpenSearch,
   hideSearch = false,
@@ -357,6 +360,7 @@ export function AppShell({
             <div className="hidden xl:block leading-tight">
               <div className="text-[13px] font-semibold">{userName}</div>
               <div className="text-[11px] text-[var(--mh-text-2)]">{roleBadges || userEmail}</div>
+              {empCodeNode}
             </div>
             {onRenameSelf && (
               <Button
@@ -503,6 +507,7 @@ export function AppShell({
                 <div className="min-w-0">
                   <div className="text-sm font-semibold truncate">{userName}</div>
                   <div className="text-[11px] text-[var(--mh-text-2)] truncate">{userEmail}</div>
+                  {empCodeNode}
                 </div>
               </div>
               {sidebarItems.map((item) => {

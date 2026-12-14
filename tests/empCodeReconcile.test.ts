@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
-import { employeeCodeStatus, employeeCodeStatusLabel, employeeCodeListFilter } from '../lib/vnext/employeeCode';
+import { employeeCodeStatus, employeeCodeStatusLabel, employeeCodeListFilter, empCodeProfileLine } from '../lib/vnext/employeeCode';
 import { canUseCoreFilter, canUseCoreFilterAt, buildCoreTeamIndex, coreStatusOf } from '../lib/vnext/coreTeamIndex';
 import {
   normName, normCccd, nameSimilar, reconcileEmployeeCodes, buildReconcileWrites, precheck, parseCoreTeamCccdWorkbook, runIdOf,
@@ -42,6 +42,15 @@ describe('employeeCodeStatus / label / list filter', () => {
     expect(coreStatusOf(idx, 'u1', 'p1')).toMatchObject({ status: 'core', selfDeclared: false });
     const idx2 = buildCoreTeamIndex([{ projectId: 'p1', members: [{ code: 'MH0002' }] }], [{ id: 'MH0002', uid: 'u2', source: 'self' }]);
     expect(coreStatusOf(idx2, 'u2', 'p1').selfDeclared).toBe(true);
+  });
+});
+
+describe('empCodeProfileLine', () => {
+  it('chưa có / tự khai (có gợi ý) / đã xác minh', () => {
+    expect(empCodeProfileLine({})).toEqual({ text: 'Mã NV: chưa cập nhật', hint: '' });
+    const s = empCodeProfileLine({ employeeCode: 'mh0001', employeeCodeSource: 'self' });
+    expect(s.text).toBe('Mã NV: MH0001 · tự khai'); expect(s.hint).toMatch(/CCCD/);
+    expect(empCodeProfileLine({ employeeCode: 'MH0001', employeeCodeSource: 'reconcile-admin' })).toEqual({ text: 'Mã NV: MH0001 · đã xác minh', hint: '' });
   });
 });
 
