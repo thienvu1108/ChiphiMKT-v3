@@ -164,7 +164,8 @@ export function reconcileEmployeeCodes(input: {
   for (const u of live) {
     if (!hasValidEmployeeCode(u) || u.employeeCodeSource !== 'self' || u.employeeCodeConflict) continue;
     const x = normalizeEmployeeCode(u.employeeCode);
-    const hit = matches.find((m) => (m.kind === 'CCCD_NAME_MATCH' || m.kind === 'CCCD_NAME_SIMILAR') && m.code === x && m.uids.includes(u.uid));
+    // CCCD + mã cùng khớp là đủ (tên không bắt buộc: kể cả CCCD_NAME_DIFFERENT)
+    const hit = matches.find((m) => m.kind.startsWith('CCCD_') && m.code === x && m.uids.includes(u.uid));
     if (hit) { res.verifySelf.push({ uid: u.uid, code: x, sheetName: hit.name, kind: 'verifySelf', reason: hit.kind }); done.add(u.uid); }
   }
   // b) flagConflict

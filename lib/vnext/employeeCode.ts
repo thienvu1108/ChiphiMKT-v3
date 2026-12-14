@@ -30,14 +30,20 @@ export const hasValidEmployeeCode = (profile: any): boolean => !!profile && vali
  * (mod/admin/super_admin/truong_ban_kd/pho_ban_kd), hồ sơ BO, tài khoản linkedToUid / mergedInto;
  * thêm: vnGate (đang đăng ký/chờ duyệt — onboarding) thì chưa hỏi mã.
  */
+type EmpCodeExemptOpts = { isAppOwner?: boolean; isBanLeader?: boolean; isBanDeputy?: boolean };
+/** Miễn Mã NV (dùng chung cho popup chặn và dòng Mã NV ở hồ sơ): chủ app, Trưởng/Phó Ban, KYC_EXEMPT, BO, linked/merged. */
+export function isEmployeeCodeExempt(profile: any, opts: EmpCodeExemptOpts = {}): boolean {
+  if (!profile) return true;
+  if (opts.isAppOwner || opts.isBanLeader || opts.isBanDeputy) return true;
+  if (isBoProfile(profile) || profile.linkedToUid || profile.mergedInto) return true;
+  return KYC_EXEMPT.includes(normalizeRoleKey(profile.role));
+}
 export function needsEmployeeCode(
   profile: any,
-  opts: { isAppOwner?: boolean; isBanLeader?: boolean; isBanDeputy?: boolean; vnGate?: boolean } = {},
+  opts: EmpCodeExemptOpts & { vnGate?: boolean } = {},
 ): boolean {
   if (!profile) return false;
-  if (opts.vnGate || opts.isAppOwner || opts.isBanLeader || opts.isBanDeputy) return false;
-  if (isBoProfile(profile) || profile.linkedToUid || profile.mergedInto) return false;
-  if (KYC_EXEMPT.includes(normalizeRoleKey(profile.role))) return false;
+  if (opts.vnGate || isEmployeeCodeExempt(profile, opts)) return false;
   return !hasValidEmployeeCode(profile);
 }
 

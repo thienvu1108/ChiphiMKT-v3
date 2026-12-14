@@ -375,7 +375,7 @@ export function RollupView({ c, period, lines, linesLoaded = true, scope, title,
         <div className="flex-1" />
         {allowExport && <Btn onClick={() => exportRollupXlsx(c, period, dot, rows, `${exportBaseName({ blockCode: (blockId ? [blockId] : data.blocks.map((b) => b.blockId).filter((b) => b && b !== 'unassigned')).map((b) => blockCodeOf(c.blocks.find((x) => x.id === b)) || b), month: period, teamCode: teamId ? teamCodeOf(c.teams.find((t) => t.id === teamId)) : '', projectName: projectId ? projectName(c, projectId) : '' })} - ${dotLabel}.xlsx`, coreOf)}>⬇ Xuất Excel</Btn>}
       </div>
-      {coreOn && <CoreSummary filter={coreFilter} n={kpi.expected} amount={kpi.cum} unit={view === 'project' ? 'dòng' : 'người'} onClear={() => setCoreFilter('')} testId="vn-report-core-summary" />}
+      {coreOn && <CoreSummary filter={coreFilter} n={kpi.expected} amount={kpi.ns} amountLabel="NS" unit={view === 'project' ? 'dòng' : 'người'} onClear={() => setCoreFilter('')} testId="vn-report-core-summary" />}
       <DotChips period={period} dot={dotN} onChange={(n) => { setMonthView(false); setDot(n); }} month={{ on: month, onClick: () => setMonthView(true) }} />
       {canAdminEdit && dotReportWindow(period, dotN).state === 'closed' && <div className="text-[12px]" data-testid="vn-weekly-admin-closed"><Badge c="warn">Đợt {dotN} đã đóng — Admin vẫn sửa được (bấm «✎ Sửa» ở dòng đã nộp)</Badge></div>}
       <div className="grid grid-cols-2 lg:grid-cols-7 gap-3" data-testid="vn-report-kpis">

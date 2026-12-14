@@ -2,7 +2,7 @@
  * MC-22: Màn «Đối chiếu Mã NV» (Admin / Super Admin). CCCD CHỈ nằm trong bộ nhớ của phiên này:
  * không ghi Firestore, không export, không log. Ghi từng user trong 1 transaction (users + employeeCodes + auditLogs).
  */
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { collection, doc, getDocs, runTransaction } from 'firebase/firestore';
 import { Badge, Btn, Card, Empty, Kpi, Modal, Tabs } from './ui';
 import type { VCtx } from './ctx';
@@ -27,12 +27,24 @@ const SKIP_VI: Record<string, string> = {
   multi_uid_same_cccd: 'Nhiều tài khoản cùng CCCD', bad_code: 'Mã sai định dạng', retired: 'Mã đã nghỉ việc',
   conflict_multi: 'Mã/người trùng nhiều dòng', code_taken: 'Mã đã có người giữ', linked_or_merged: 'Tài khoản đã liên kết/gộp',
 };
+const REASON_VI: Record<string, string> = {
+  CCCD_NAME_MATCH: 'CCCD + tên khớp', CCCD_NAME_SIMILAR: 'CCCD khớp · tên gần giống', CCCD_NAME_DIFFERENT: 'CCCD khớp · tên khác', NAME_ONLY: 'Chỉ khớp tên',
+};
+/** Chỉ map khi hiển thị; giá trị reason trong dữ liệu giữ nguyên. */
+const matchLabel = (i: ReconItem): string => {
+  if (i.kind === 'flagConflict') return 'CCCD ứng với mã khác';
+  if (i.kind === 'verifySelf') return 'CCCD + mã khớp';
+  if (i.kind === 'suggestNameDiff') return 'CCCD khớp · tên khác';
+  if (i.kind === 'suggestNameOnly') return 'Chỉ khớp tên';
+  return REASON_VI[i.reason || ''] || i.reason || '';
+};
 const key = (i: ReconItem) => `${i.kind}:${i.uid}`;
 const uidOfUser = (u: any) => String(u?.uid || u?.id || '');
 
 type Outcome = { ok: number; skipped: { item: ReconItem; why: string }[]; errors: { item: ReconItem; why: string }[]; runId: string };
 
 export function EmpCodeReconcile({ c, users, onClose }: { c: VCtx; users: any[]; onClose: () => void }) {
+  const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [res, setRes] = useState<ReconResult | null>(null);
@@ -134,10 +146,11 @@ export function EmpCodeReconcile({ c, users, onClose }: { c: VCtx; users: any[];
         <Btn small onClick={onClose}>Đóng</Btn>
       </div>
       <div className="text-[12px] text-[var(--mh-text-2)] mb-3">Chọn file .xlsx «DS CORE TEAM» (xuất từ Google Sheet). CCCD chỉ được dùng trong bộ nhớ trình duyệt, không lưu và không xuất ra file.</div>
-      <label className="inline-flex items-center gap-2">
-        <input type="file" accept=".xlsx,.xls" onChange={onFile} disabled={busy} data-testid="vn-empcode-recon-file" className="text-[13px] max-w-full" />
-        {fileName && <span className="text-[12px] text-[var(--mh-text-2)] truncate">{fileName}</span>}
-      </label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input ref={fileRef} type="file" accept=".xlsx,.xls" onChange={onFile} disabled={busy} data-testid="vn-empcode-recon-file" className="sr-only" tabIndex={-1} />
+        <Btn disabled={busy} onClick={() => fileRef.current?.click()}>Chọn file .xlsx DS CORE TEAM</Btn>
+        <span className="text-[12px] text-[var(--mh-text-2)] truncate max-w-full">{fileName || 'Chưa chọn file'}</span>
+      </div>
       {busy && <div className="text-[13px] mt-2">Đang xử lý…</div>}
       {err && <div className="text-[13px] text-[var(--mh-err)] mt-2" role="alert">{err}</div>}
 
@@ -174,7 +187,7 @@ export function EmpCodeReconcile({ c, users, onClose }: { c: VCtx; users: any[];
                     <tr key={key(i)} data-testid="vn-empcode-recon-row" className="border-t border-[var(--mh-border)]">
                       {canTick && <td><input type="checkbox" checked={sel.has(key(i))} onChange={() => toggle(i)} aria-label="Chọn" /></td>}
                       <td className="py-1.5">{nameOf(i.uid)}</td><td className="break-all">{emailOf(i.uid)}</td><td>{i.sheetName}</td>
-                      <td><b>{i.code || '—'}</b></td><td>{projectsOf(i.code).join(', ') || '—'}</td><td><Badge c={i.kind === 'flagConflict' ? 'err' : 'mute'}>{i.reason || ''}</Badge></td>
+                      <td><b>{i.code || '—'}</b></td><td>{projectsOf(i.code).join(', ') || '—'}</td><td><Badge c={i.kind === 'flagConflict' ? 'err' : 'mute'}>{matchLabel(i)}</Badge></td>
                     </tr>))}</tbody>
                 </table>
               </div>
@@ -183,7 +196,7 @@ export function EmpCodeReconcile({ c, users, onClose }: { c: VCtx; users: any[];
                   <div className="font-medium">{nameOf(i.uid)}</div>
                   <div className="text-[12px] text-[var(--mh-text-2)] break-all">{emailOf(i.uid)}</div>
                   <div className="mt-1">Core team: {i.sheetName} · <b>{i.code || '—'}</b></div>
-                  <div className="text-[12px] text-[var(--mh-text-2)]">{projectsOf(i.code).join(', ') || '—'} · {i.reason || ''}</div>
+                  <div className="text-[12px] text-[var(--mh-text-2)]">{projectsOf(i.code).join(', ') || '—'} · {matchLabel(i)}</div>
                   {canTick && <Btn small className="mt-2" onClick={() => toggle(i)}>{sel.has(key(i)) ? 'Bỏ chọn' : 'Duyệt'}</Btn>}
                 </div>))}</div>
               {cur.length > 300 && <div className="text-[12px] text-[var(--mh-text-2)] mt-2">Hiển thị 300 dòng đầu / {cur.length}.</div>}

@@ -205,7 +205,7 @@ import { needsEmployeeCode } from '../lib/vnext/employeeCode';
 import { NameReqButton, NameReqBulkBar, useNameReqMap, nameReqUidOf } from './vnext/nameRequest';
 import { useCoreTeamIndex } from './vnext/useCoreTeamIndex';
 import { EmpCodeCell } from './vnext/CoreTeamBits';
-import { employeeCodeListFilter, empCodeProfileLine } from '../lib/vnext/employeeCode';
+import { employeeCodeListFilter, empCodeProfileLine, isEmployeeCodeExempt } from '../lib/vnext/employeeCode';
 import { PayGateBanner } from './vnext/SupportViews';
 import { NotificationBell, GlobalSearch, LockBanner, RoleHome, LocksPage, ErrorLogPage, UsageStatsPage, useClientTelemetry } from './vnext/batchViews';
 import { FOCUS_KEY } from './vnext/notify';
@@ -12967,10 +12967,13 @@ export default function AuthenticatedApp() {
       onNavigate={handleShellNavigate}
       userName={(userProfile as any)?.fullName || user?.displayName}
       userEmail={user?.email}
-      empCodeNode={userProfile ? (() => { const l = empCodeProfileLine(userProfile); return (
-        <div className="mt-0.5 text-[11px] text-[var(--mh-text-2)]" data-testid="vn-profile-empcode">
-          <div>{l.text}</div>
-          {l.hint && <div className="text-[10px] text-[#B45309] whitespace-normal">{l.hint}</div>}
+      empCodeNode={userProfile && !isEmployeeCodeExempt(userProfile, { isAppOwner: isAppOwnerEmail(user?.email), isBanLeader: isBanLeaderOfAny || isTruongBanKd, isBanDeputy: isBanDeputyOfAny || isPhoBanKd }) ? (() => { const l = empCodeProfileLine(userProfile); return (
+        <div className="mt-0.5 text-[11px] text-[var(--mh-text-2)] min-w-0" data-testid="vn-profile-empcode">
+          <div className="truncate whitespace-nowrap max-w-[220px] xl:max-w-[200px]" title={l.hint || l.text}>
+            {l.text}
+            {l.hint && <span className="hidden xl:inline ml-1 text-[#B45309]" aria-label={l.hint} data-testid="vn-profile-empcode-info">ⓘ</span>}
+          </div>
+          {l.hint && <div className="xl:hidden text-[10px] text-[#B45309] whitespace-normal">{l.hint}</div>}
         </div>); })() : undefined}
       onRenameSelf={userProfile && (vctx.role === 'super_admin' || vnCan(vctx, 'vn.users.rename_self')) ? () => setSelfRenameOpen(true) : undefined}
       onOpenKyc={userProfile && !vnGate ? () => setKycOpen(true) : undefined}
@@ -19293,7 +19296,7 @@ export default function AuthenticatedApp() {
                           </div>
                         )}
                       </div>
-                      <div className="flex w-full sm:w-auto items-center gap-2">
+                      <div className="flex flex-wrap w-full sm:w-auto items-center gap-2">
                       {(isAdmin || isSuperAdmin) && (
                         <Dialog open={isProvisionUserOpen} onOpenChange={setIsProvisionUserOpen}>
                           <DialogTrigger nativeButton={true} render={<Button size="sm" className="h-9 rounded-xl" />}>
@@ -19359,18 +19362,18 @@ export default function AuthenticatedApp() {
                           </DialogContent>
                         </Dialog>
                       )}
-                      <div className="relative w-full sm:w-64">
+                      <div className="relative w-full md:w-64 order-first md:order-none">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--mh-text-3)]" />
                         <DebouncedInput 
                           placeholder="Tìm tên, email, Mã NV..." debounce={200} 
-                          className="pl-10 h-9"
+                          className="pl-10 h-10 md:h-9 w-full"
                           value={userSearch}
                           onChange={setUserSearch}
                         />
                       </div>
                       {(isAdmin || isSuperAdmin) && (
                         <Select value={nameReqFilter} onValueChange={(v) => setNameReqFilter(v === 'pending' ? 'pending' : 'all')}>
-                          <SelectTrigger className="h-9 w-[150px] text-xs" data-testid="users-namereq-filter"><SelectValue /></SelectTrigger>
+                          <SelectTrigger className="h-10 md:h-9 w-[150px] text-xs" data-testid="users-namereq-filter"><SelectValue /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="all">Tất cả</SelectItem>
                             <SelectItem value="pending">Chờ đổi tên ({Object.keys(nameReqMap).length})</SelectItem>
@@ -19380,7 +19383,7 @@ export default function AuthenticatedApp() {
                       {(isAdmin || isSuperAdmin) && (
                         <>
                           <select value={empCodeFilter} onChange={(e) => setEmpCodeFilter(e.target.value)} disabled={coreIdxUsers.error && ['core', 'outside'].includes(empCodeFilter)}
-                            className="h-9 w-[150px] rounded-lg border border-[var(--mh-border)] bg-[var(--mh-surface)] px-2 text-xs" data-testid="vn-users-empcode-filter" aria-label="Lọc theo Mã NV">
+                            className="h-10 md:h-9 w-[150px] rounded-lg border border-[var(--mh-border)] bg-[var(--mh-surface)] px-2 text-xs" data-testid="vn-users-empcode-filter" aria-label="Lọc theo Mã NV">
                             <option value="">Mã NV: Tất cả</option>
                             <option value="has">Có mã ({empCodeCounts.has})</option>
                             <option value="none">Chưa có mã ({empCodeCounts.none})</option>
@@ -19389,7 +19392,7 @@ export default function AuthenticatedApp() {
                             <option value="self">Tự khai ({empCodeCounts.self})</option>
                             <option value="conflict">Lệch CCCD ({empCodeCounts.conflict})</option>
                           </select>
-                          <Button variant="outline" size="sm" className="h-9 text-xs" onClick={() => setShowEmpRecon(true)} data-testid="vn-users-empcode-reconcile">Đối chiếu Mã NV</Button>
+                          <Button variant="outline" size="sm" className="h-10 md:h-9 text-xs" onClick={() => setShowEmpRecon(true)} data-testid="vn-users-empcode-reconcile">Đối chiếu Mã NV</Button>
                         </>
                       )}
                       </div>

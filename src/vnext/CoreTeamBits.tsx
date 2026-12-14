@@ -19,13 +19,13 @@ export function CoreBadge({ s, testId }: { s: CoreStatus; testId: string }) {
 }
 
 /** Dòng «Đang lọc: Core team · N khoản · X đ» + nút Bỏ lọc (hiện khi bộ lọc ≠ Tất cả). */
-export function CoreSummary({ filter, n, amount, unit, onClear, testId, showAmount = true }: {
-  filter: CoreFilter; n: number; amount: number; unit: string; onClear: () => void; testId: string; showAmount?: boolean;
+export function CoreSummary({ filter, n, amount, unit, onClear, testId, showAmount = true, amountLabel }: {
+  filter: CoreFilter; n: number; amount: number; unit: string; onClear: () => void; testId: string; showAmount?: boolean; amountLabel?: string;
 }) {
   if (!filter) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 text-[12px] rounded-lg border border-[var(--mh-border)] bg-[var(--mh-surface-2)] px-3 py-1.5" data-testid={testId}>
-      <span>Đang lọc: <b>{coreFilterName(filter)}</b> · {n} {unit}{showAmount ? <> · <b className="tabular-nums">{fmt(amount)} đ</b></> : null}</span>
+      <span>Đang lọc: <b>{coreFilterName(filter)}</b> · {n} {unit}{showAmount ? <> · <b className="tabular-nums">{amountLabel ? `${amountLabel} ` : ''}{fmt(amount)} đ</b></> : null}</span>
       <Btn small onClick={onClear} data-testid={`${testId}-clear`}>Bỏ lọc</Btn>
     </div>
   );

@@ -144,6 +144,15 @@ const run = () => reconcileEmployeeCodes({
 describe('reconcileEmployeeCodes', () => {
   const r = run();
   it('a) verifySelf', () => expect(r.verifySelf.map((i) => [i.uid, i.code])).toEqual([['u1', 'MH0001']]));
+  it('a2) verifySelf khi tên khác hẳn nhưng CCCD + mã khớp', () => {
+    const rr = reconcileEmployeeCodes({
+      sheetRows: [{ code: 'MH0030', name: 'Tên Hoàn Toàn Khác', cccd: C(30) }],
+      users: [{ uid: 'u30', fullName: 'Nguyễn Zed', employeeCode: 'MH0030', employeeCodeSource: 'self' }],
+      kyc: [{ uid: 'u30', cccd: C(30) }], codeDocs: [],
+    });
+    expect(rr.verifySelf.map((i) => [i.uid, i.code, i.reason])).toEqual([['u30', 'MH0030', 'CCCD_NAME_DIFFERENT']]);
+    expect(rr.suggestNameDiff).toHaveLength(0);
+  });
   it('b) flagConflict KHÔNG đổi mã, code = mã theo CCCD', () => expect(r.flagConflict.map((i) => [i.uid, i.code])).toEqual([['u2', 'MH0099']]));
   it('c) assignExact', () => expect(r.assignExact.map((i) => [i.uid, i.code])).toEqual([['u3', 'MH0003']]));
   it('d) assignReview (tên gần giống)', () => expect(r.assignReview.map((i) => [i.uid, i.code])).toEqual([['u4', 'MH0004']]));
