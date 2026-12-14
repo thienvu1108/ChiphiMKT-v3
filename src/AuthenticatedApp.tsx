@@ -203,6 +203,9 @@ import { KycGate, KycSelfDialog, KycAdminPanel } from './vnext/KycViews';
 import { ProfileUpdateGate } from './vnext/ProfileUpdateGate';
 import { needsEmployeeCode } from '../lib/vnext/employeeCode';
 import { NameReqButton, NameReqBulkBar, useNameReqMap, nameReqUidOf } from './vnext/nameRequest';
+import { useCoreTeamIndex } from './vnext/useCoreTeamIndex';
+import { EmpCodeCell } from './vnext/CoreTeamBits';
+import { employeeCodeListFilter } from '../lib/vnext/employeeCode';
 import { PayGateBanner } from './vnext/SupportViews';
 import { NotificationBell, GlobalSearch, LockBanner, RoleHome, LocksPage, ErrorLogPage, UsageStatsPage, useClientTelemetry } from './vnext/batchViews';
 import { FOCUS_KEY } from './vnext/notify';
@@ -236,6 +239,7 @@ const VnAdminBudgetPage = lazyRetry(() => VnPages().then((m) => ({ default: m.Ad
 const VnKhoi = lazyRetry(() => VnPages().then((m) => ({ default: m.KhoiVNext })));
 const VnOverviewTab = lazyRetry(() => import('./vnext/OverviewTab').then((m) => ({ default: m.OverviewTab })));
 const VnKhoiMembers = lazyRetry(() => import('./vnext/RenameUser').then((m) => ({ default: m.KhoiMembers })));
+const VnEmpCodeReconcile = lazyRetry(() => import('./vnext/EmpCodeReconcile').then((m) => ({ default: m.EmpCodeReconcile })));
 const VnRenameUserButton = lazyRetry(() => import('./vnext/RenameUser').then((m) => ({ default: m.RenameUserButton })));
 const VnSelfRenameDialog = lazyRetry(() => import('./vnext/RenameUser').then((m) => ({ default: m.SelfRenameDialog })));
 const VnBanReport = lazyRetry(() => VnPages().then((m) => ({ default: m.BanReport })));
@@ -1750,6 +1754,8 @@ export default function AuthenticatedApp() {
   };
   const [userSearch, setUserSearch] = useState('');
   const [nameReqFilter, setNameReqFilter] = useState<'all' | 'pending'>('all');
+  const [empCodeFilter, setEmpCodeFilter] = useState('');
+  const [showEmpRecon, setShowEmpRecon] = useState(false);
   const [nameReqSelected, setNameReqSelected] = useState<string[]>([]);
   const [showDuplicateUsers, setShowDuplicateUsers] = useState(false);
   const [isProvisionUserOpen, setIsProvisionUserOpen] = useState(false);
@@ -7315,18 +7321,25 @@ export default function AuthenticatedApp() {
   const pickableUsers = useMemo(() => buildUserListRows(allUsers, false), [allUsers]);
   const userListRows = useMemo(() => buildUserListRows(allUsers, showDuplicateUsers), [allUsers, showDuplicateUsers]);
   // Perf: normalize searchable text once; filter on debounced query; render in pages of 50 (each row has many pickers).
-  const userRowsIndexed = useMemo(() => userListRows.map((u: any) => ({ u, n: normVi(`${u.email || ''} ${u.fullName || ''} ${u.displayName || ''} ${u.teamName || ''} ${u.id || ''}`) })), [userListRows]);
+  const userRowsIndexed = useMemo(() => userListRows.map((u: any) => ({ u, n: normVi(`${u.email || ''} ${u.fullName || ''} ${u.displayName || ''} ${u.teamName || ''} ${u.id || ''} ${u.employeeCode || ''}`) })), [userListRows]);
   const nameReqMap = useNameReqMap(vctx, !!(isAdmin || isSuperAdmin) && adminSubTab === 'users');
+  const coreIdxUsers = useCoreTeamIndex(vctx, !!(isAdmin || isSuperAdmin) && adminSubTab === 'users');
+  const empCodeCounts = useMemo(() => {
+    const o: Record<string, number> = {};
+    for (const f of ['has', 'none', 'core', 'outside', 'self', 'conflict']) o[f] = userListRows.filter((u: any) => employeeCodeListFilter(u, coreIdxUsers.index, f)).length;
+    return o;
+  }, [userListRows, coreIdxUsers.index]);
   const userTableRows = useMemo(() => {
     const ws = normVi(userSearch).split(' ').filter(Boolean);
     let rows = (ws.length ? userRowsIndexed.filter((r) => ws.every((w) => r.n.includes(w))) : userRowsIndexed).map((r) => r.u);
     if (nameReqFilter === 'pending') {
       rows = rows.filter((u: any) => !!nameReqMap[nameReqUidOf(u)]);
     }
+    if (empCodeFilter) rows = rows.filter((u: any) => employeeCodeListFilter(u, coreIdxUsers.index, empCodeFilter));
     return rows;
-  }, [userRowsIndexed, userSearch, nameReqFilter, nameReqMap]);
+  }, [userRowsIndexed, userSearch, nameReqFilter, nameReqMap, empCodeFilter, coreIdxUsers.index]);
   const [userRowLimit, setUserRowLimit] = useState(50);
-  useEffect(() => { setUserRowLimit(50); setNameReqSelected([]); }, [userSearch, nameReqFilter]);
+  useEffect(() => { setUserRowLimit(50); setNameReqSelected([]); }, [userSearch, nameReqFilter, empCodeFilter]);
   const duplicateEmailCount = useMemo(() => pickableUsers.filter(u => u._dupCount > 1).length, [pickableUsers]);
   // Cảnh báo cho Admin: cùng họ tên nhiều email (vai trò khác nhau), GĐKD chưa đăng nhập web mới (id không phải UID đăng nhập), hồ sơ cần xem lại vai trò.
   const userIdentityWarnings = useMemo(() => {
@@ -19234,6 +19247,9 @@ export default function AuthenticatedApp() {
                 <TabsContent value="users" className="space-y-6">
   {adminSubTab === 'users' && (
     <>
+                  {showEmpRecon && (isAdmin || isSuperAdmin) && (
+                    <VnErrorBoundary><React.Suspense fallback={null}><VnEmpCodeReconcile c={vctx} users={allUsers} onClose={() => setShowEmpRecon(false)} /></React.Suspense></VnErrorBoundary>
+                  )}
                   <VnErrorBoundary><KycAdminPanel c={vctx} /></VnErrorBoundary>
                   <Card className="border-none shadow-sm">
                     <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -19341,7 +19357,7 @@ export default function AuthenticatedApp() {
                       <div className="relative w-full sm:w-64">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--mh-text-3)]" />
                         <DebouncedInput 
-                          placeholder="Tìm người dùng..." debounce={200} 
+                          placeholder="Tìm tên, email, Mã NV..." debounce={200} 
                           className="pl-10 h-9"
                           value={userSearch}
                           onChange={setUserSearch}
@@ -19355,6 +19371,21 @@ export default function AuthenticatedApp() {
                             <SelectItem value="pending">Chờ đổi tên ({Object.keys(nameReqMap).length})</SelectItem>
                           </SelectContent>
                         </Select>
+                      )}
+                      {(isAdmin || isSuperAdmin) && (
+                        <>
+                          <select value={empCodeFilter} onChange={(e) => setEmpCodeFilter(e.target.value)} disabled={coreIdxUsers.error && ['core', 'outside'].includes(empCodeFilter)}
+                            className="h-9 w-[150px] rounded-lg border border-[var(--mh-border)] bg-[var(--mh-surface)] px-2 text-xs" data-testid="vn-users-empcode-filter" aria-label="Lọc theo Mã NV">
+                            <option value="">Mã NV: Tất cả</option>
+                            <option value="has">Có mã ({empCodeCounts.has})</option>
+                            <option value="none">Chưa có mã ({empCodeCounts.none})</option>
+                            <option value="core" disabled={coreIdxUsers.error}>Core team ({empCodeCounts.core})</option>
+                            <option value="outside" disabled={coreIdxUsers.error}>Ngoài Core team ({empCodeCounts.outside})</option>
+                            <option value="self">Tự khai ({empCodeCounts.self})</option>
+                            <option value="conflict">Lệch CCCD ({empCodeCounts.conflict})</option>
+                          </select>
+                          <Button variant="outline" size="sm" className="h-9 text-xs" onClick={() => setShowEmpRecon(true)} data-testid="vn-users-empcode-reconcile">Đối chiếu Mã NV</Button>
+                        </>
                       )}
                       </div>
                     </CardHeader>
@@ -19378,6 +19409,7 @@ export default function AuthenticatedApp() {
                             <TableRow>
                               {(isAdmin || isSuperAdmin) && <TableHead className="w-10 bg-[var(--mh-surface-2)]"></TableHead>}
                               <TableHead className="md:sticky md:left-0 md:z-10 bg-[var(--mh-surface-2)] min-w-[160px]">Người dùng</TableHead>
+                              <TableHead className="hidden md:table-cell">Mã NV</TableHead>
                               <TableHead>Vai trò</TableHead>
                               <TableHead>Team (Phòng KD)</TableHead>
                               <TableHead>Dự án gán (cho Mod)</TableHead>
@@ -19408,6 +19440,7 @@ export default function AuthenticatedApp() {
                                       )}
                                     </span>
                                     <span className="text-xs text-[var(--mh-text-2)] break-all">{u.email}</span>
+                                    <div className="md:hidden mt-0.5"><EmpCodeCell user={u} index={coreIdxUsers.index} testId="vn-users-empcode-cell-m" /></div>
                                     {u._dupCount > 1 && !u._isDuplicateSecondary && (
                                       <span className="mt-1 inline-flex w-fit items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800" title={`Email này có ${u._dupCount} hồ sơ (users). Hồ sơ chính: ${u.id}`}>
                                         <AlertTriangle className="h-3 w-3" /> Trùng email ×{u._dupCount}
@@ -19425,6 +19458,7 @@ export default function AuthenticatedApp() {
                                     )}
                                   </div>
                                 </TableCell>
+                                <TableCell className="hidden md:table-cell"><EmpCodeCell user={u} index={coreIdxUsers.index} /></TableCell>
                                 <TableCell>
                                   <Select 
                                     value={u.role || 'user'} 

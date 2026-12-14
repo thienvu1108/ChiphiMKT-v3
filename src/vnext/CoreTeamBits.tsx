@@ -1,6 +1,7 @@
 /** MC-21: mảnh UI dùng chung cho bộ lọc / nhãn Core team (chỉ hiển thị, không ghi dữ liệu). */
 import React from 'react';
 import { Badge, Btn, fmt } from './ui';
+import { employeeCodeStatus, employeeCodeStatusLabel, hasValidEmployeeCode, normalizeEmployeeCode } from '../../lib/vnext/employeeCode';
 import { coreFilterName, type CoreFilter, type CoreStatus } from '../../lib/vnext/coreTeamIndex';
 
 export const CORE_ERR_TITLE = 'Không tải được Core team';
@@ -26,6 +27,23 @@ export function CoreSummary({ filter, n, amount, unit, onClear, testId, showAmou
     <div className="flex flex-wrap items-center gap-2 text-[12px] rounded-lg border border-[var(--mh-border)] bg-[var(--mh-surface-2)] px-3 py-1.5" data-testid={testId}>
       <span>Đang lọc: <b>{coreFilterName(filter)}</b> · {n} {unit}{showAmount ? <> · <b className="tabular-nums">{fmt(amount)} đ</b></> : null}</span>
       <Btn small onClick={onClear} data-testid={`${testId}-clear`}>Bỏ lọc</Btn>
+    </div>
+  );
+}
+
+/** MC-22: ô «Mã NV» — mã in đậm + nhãn trạng thái (xanh đã xác minh / cam tự khai / đỏ lệch CCCD / xám chưa có) + «Core · n dự án». Chỉ hiển thị. */
+export function EmpCodeCell({ user, index, testId = 'vn-users-empcode-cell' }: { user: any; index?: { projectsOfCode: Map<string, Set<string>> } | null; testId?: string }) {
+  const st = employeeCodeStatus(user);
+  const has = hasValidEmployeeCode(user);
+  const code = has ? normalizeEmployeeCode(user.employeeCode) : '';
+  const n = code ? index?.projectsOfCode.get(code)?.size || 0 : 0;
+  const tone = st === 'verified' ? 'bg-[#E7F5EF] text-[#0F7B54]' : st === 'self' ? 'bg-[#FEF3E2] text-[#B45309]' : st === 'conflict' ? 'bg-[#FCEBEA] text-[#B42318]' : 'bg-[#F1F5F9] text-[#64748B]';
+  return (
+    <div className="flex flex-wrap items-center gap-1" data-testid={testId} data-empcode-status={st}>
+      {has && <b className="text-[13px] tabular-nums">{code}</b>}
+      <span className={`inline-flex text-[10px] font-medium px-1.5 py-px rounded-full ${tone}`}
+        title={st === 'conflict' && user?.employeeCodeConflict ? `Mã theo CCCD: ${user.employeeCodeConflict}` : undefined}>{employeeCodeStatusLabel(st)}</span>
+      {n > 0 && <span className="inline-flex text-[10px] font-medium px-1.5 py-px rounded-full bg-[#EAF4FF] text-[#1D4ED8]">Core · {n} dự án</span>}
     </div>
   );
 }
