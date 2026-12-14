@@ -253,3 +253,25 @@ describe('parseCoreTeamCccdWorkbook', () => {
     expect(parseCoreTeamCccdWorkbook(XLSX, w3).errors[0]).toMatch(/cccd/);
   });
 });
+
+import { filterBlocksByKeep } from '../lib/vnext/weeklyCore';
+describe('filterBlocksByKeep (lọc Core team ở báo cáo tuần)', () => {
+  const proj = (projectId: string, ns: number, cum: number, over = false) => ({ projectId, ns, cum, dotCost: cum / 2, leads: 2, interested: 1, closedUnits: 0, over, pct: null, cpl: null }) as any;
+  const blocks: any[] = [{ blockId: 'b1', cum: 0, dotCost: 0, leads: 0, interested: 0, closedUnits: 0, ns: 0, over: 0, submitted: 2, expected: 2, dotsSubmitted: 3, teams: [{
+    teamId: 't1', cum: 0, dotCost: 0, leads: 0, interested: 0, closedUnits: 0, ns: 0, over: 0, submitted: 2, expected: 2, dotsSubmitted: 3,
+    users: [
+      { uid: 'u1', name: 'A', submitted: true, dotsSubmitted: 2, cum: 300, dotCost: 150, leads: 4, interested: 2, closedUnits: 0, ns: 1000, over: 1, projects: [proj('p1', 500, 100), proj('p2', 500, 200, true)], missing: [] },
+      { uid: 'u2', name: 'B', submitted: true, dotsSubmitted: 1, cum: 50, dotCost: 25, leads: 2, interested: 1, closedUnits: 0, ns: 100, over: 0, projects: [proj('p2', 100, 50)], missing: [] },
+    ] }] }];
+  const keepCore = (uid: string, pid: string) => uid === 'u1' && pid === 'p1';
+  it('giữ dòng con khớp, bỏ người không còn dòng, tính lại tổng', () => {
+    const r = filterBlocksByKeep(blocks, keepCore);
+    expect(r.blocks[0].teams[0].users.map((u) => u.uid)).toEqual(['u1']);
+    expect(r.blocks[0].teams[0].users[0].projects.map((p) => p.projectId)).toEqual(['p1']);
+    expect(r.total).toMatchObject({ cum: 100, ns: 500, expected: 1, submitted: 1, over: 0 });
+    expect(blocks[0].teams[0].users).toHaveLength(2); // không đổi dữ liệu gốc
+  });
+  it('không dòng nào khớp ⇒ rỗng', () => {
+    expect(filterBlocksByKeep(blocks, () => false).blocks).toEqual([]);
+  });
+});

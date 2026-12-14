@@ -108,7 +108,7 @@ export default function TeamPage({ c, navReq }: { c: VCtx; navReq?: { tab: strin
           {curTab === 'budget' && <TeamBudget c={c} teamId={tid} period={period} lines={lines} linesLoaded={linesLoaded} readOnly={!(isAdm(c) || isGdkdHere)} />}
           {curTab === 'weekly' && <React.Fragment key={wkHint ? `${wkHint.period}_${wkHint.dot}` : 'w'}><WeeklyForm c={c} period={period} lines={lines} linesLoaded={linesLoaded} initialDot={wkHint && wkHint.period === period ? wkHint.dot : undefined} /></React.Fragment>}
           {curTab === 'approvals' && <ApprovalsPanel c={c} filter={(r) => r.teamId === tid} />}
-          {curTab === 'team-report' && <RollupView c={c} period={period} lines={lines} linesLoaded={linesLoaded} scope={{ teamIds: [tid] }} title={`Báo cáo Phòng ${teamName(c, tid)}`} levels={['user']} />}
+          {curTab === 'team-report' && <RollupView c={c} period={period} lines={lines} linesLoaded={linesLoaded} scope={{ teamIds: [tid] }} title={`Báo cáo Phòng ${teamName(c, tid)}`} levels={['user']} coreScreen="phong" />}
           {curTab === 'members' && <Members c={c} teamId={tid} />}
           {curTab === 'nt' && <TeamNt c={c} tid={tid} period={period} />}
         </>

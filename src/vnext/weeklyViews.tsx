@@ -15,6 +15,10 @@ import { weeklyPendingBadge } from '../../lib/vnext/banSupport';
 import { useSupport } from './SupportViews';
 import { setWeeklyFormOpen } from '../../lib/vnext/weeklyReminder';
 import { usePayMap } from './payStatus';
+import { useCoreTeamIndex } from './useCoreTeamIndex';
+import { CoreBadge, CoreSummary, CORE_ERR_TITLE } from './CoreTeamBits';
+import { canUseCoreFilterAt, coreStatusOf, coreLabel, CORE_FILTER_OPTIONS_NS, type CoreFilter, type CoreScreen, type CoreStatus } from '../../lib/vnext/coreTeamIndex';
+import { filterBlocksByKeep } from '../../lib/vnext/weeklyCore';
 
 /** Báo cáo tuần: mọi NS chưa bị từ chối (GĐK/Ban). Trạng thái trên dòng không đổi. */
 export function reportableNsInclude(line: NsLine, sup: Record<string, Partial<Support> | undefined>, pay: PayMap) {
@@ -250,9 +254,9 @@ export function useRollup(c: VCtx, period: string, dot: DotSel, lines: NsLine[],
   }, [c, period, dot, reportableLines, scope, filters.blockId, filters.teamId, filters.projectId, allReports, sup, weeklyLoaded]);
 }
 
-export async function exportRollupXlsx(c: VCtx, period: string, dot: DotSel, rows: ProjectRow[], fileName: string) {
+export async function exportRollupXlsx(c: VCtx, period: string, dot: DotSel, rows: ProjectRow[], fileName: string, coreOf?: (r: ProjectRow) => CoreStatus) {
   const XLSX = await loadXlsx();
-  const out = rows.map((r) => ({ Kỳ: periodLabel(period), Đợt: dot === 'month' ? 'Cả tháng' : dot, Khối: blockName(c, r.blockId), Phòng: teamName(c, r.teamId), User: r.userName, 'Dự án': projectName(c, r.projectId), 'Trạng thái': r.status === 'submitted' ? 'Đã nộp' : 'Chưa nộp', 'Nộp Báo cáo': `${r.dotsSubmitted}/${DOTS_PER_PERIOD}`, NS: r.ns, 'Chi phí luỹ kế': r.cum, 'Chi đợt này': r.dotCost, '% dùng': r.pct ?? '', Lead: r.leads, 'Khách QT': r.interested, 'Số căn chốt': r.closedUnits, 'Giá TB/lead': r.cpl ?? '', 'Vượt NS': r.over ? 'Có' : '', 'Không còn NS': r.noBudget ? 'Có' : '', 'Khó khăn': r.difficulty || '' }));
+  const out = rows.map((r) => ({ Kỳ: periodLabel(period), Đợt: dot === 'month' ? 'Cả tháng' : dot, Khối: blockName(c, r.blockId), Phòng: teamName(c, r.teamId), User: r.userName, 'Dự án': projectName(c, r.projectId), 'Trạng thái': r.status === 'submitted' ? 'Đã nộp' : 'Chưa nộp', 'Nộp Báo cáo': `${r.dotsSubmitted}/${DOTS_PER_PERIOD}`, NS: r.ns, 'Chi phí luỹ kế': r.cum, 'Chi đợt này': r.dotCost, '% dùng': r.pct ?? '', Lead: r.leads, 'Khách QT': r.interested, 'Số căn chốt': r.closedUnits, 'Giá TB/lead': r.cpl ?? '', 'Vượt NS': r.over ? 'Có' : '', 'Không còn NS': r.noBudget ? 'Có' : '', 'Khó khăn': r.difficulty || '', ...(coreOf ? { 'Core team': coreLabel(coreOf(r)) } : {}) }));
   const ws = XLSX.utils.json_to_sheet(out);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Bao cao tuan');
@@ -263,7 +267,7 @@ export type StatusFilter = 'all' | 'submitted' | 'missing';
 const STATUS_OPTS = [{ value: 'all', label: 'Tất cả' }, { value: 'submitted', label: 'Đã nộp' }, { value: 'missing', label: 'Chưa nộp' }];
 
 /** Bảng phẳng User × Dự án, sắp Khối → Phòng → User → Dự án (desktop: bảng; mobile: thẻ). */
-function ProjectRowsTable({ c, rows, levels, onEdit }: { c: VCtx; rows: ProjectRow[]; levels: ('block' | 'team' | 'user')[]; onEdit?: (uid: string, name: string) => void }) {
+function ProjectRowsTable({ c, rows, levels, onEdit, coreOf }: { c: VCtx; rows: ProjectRow[]; levels: ('block' | 'team' | 'user')[]; onEdit?: (uid: string, name: string) => void; coreOf?: (r: ProjectRow) => CoreStatus }) {
   if (!rows.length) return <Empty>Không có dữ liệu cho bộ lọc này</Empty>;
   const showB = levels.includes('block'), showT = levels.includes('team');
   const st0 = (r: ProjectRow) => r.status === 'submitted' ? <Badge c="ok">Đã nộp</Badge> : <Badge c="err">Chưa nộp</Badge>;
@@ -279,7 +283,7 @@ function ProjectRowsTable({ c, rows, levels, onEdit }: { c: VCtx; rows: ProjectR
               {showB && <Td className="font-semibold whitespace-nowrap">{newB ? blockName(c, r.blockId) : ''}</Td>}
               {showT && <Td className="whitespace-nowrap">{newT ? teamName(c, r.teamId) : ''}</Td>}
               <Td className="whitespace-nowrap">{newU ? r.userName : ''}</Td>
-              <Td className="font-medium">{projectName(c, r.projectId)}{r.noBudget && <> <Badge c="mute">Không còn ngân sách</Badge></>}{r.difficulty && <div className="text-[11px] italic text-[var(--mh-text-2)]">“{r.difficulty}”</div>}</Td>
+              <Td className="font-medium">{projectName(c, r.projectId)}{r.noBudget && <> <Badge c="mute">Không còn ngân sách</Badge></>}{coreOf && <CoreBadge s={coreOf(r)} testId="vn-report-core-badge" />}{r.difficulty && <div className="text-[11px] italic text-[var(--mh-text-2)]">“{r.difficulty}”</div>}</Td>
               <Td className="whitespace-nowrap">{st(r)}</Td>
               <Td r className="whitespace-nowrap" data-testid="vn-report-dots">{r.dotsSubmitted}/{DOTS_PER_PERIOD}</Td>
               <Td r>{fmt(r.ns)}</Td><Td r>{r.status === 'submitted' ? fmt(r.cum) : '—'}</Td><Td r>{r.status === 'submitted' ? fmt(r.dotCost) : '—'}</Td><Td r><Pct pct={r.pct} over={r.over} /></Td><Td r>{fmt(r.leads)}</Td><Td r>{fmt(r.interested)}</Td><Td r>{fmt(r.closedUnits)}</Td><Td r>{r.cpl ? fmt(r.cpl) : '—'}</Td><Td r>{r.over ? <Badge c="err">Vượt</Badge> : ''}</Td>
@@ -292,6 +296,7 @@ function ProjectRowsTable({ c, rows, levels, onEdit }: { c: VCtx; rows: ProjectR
           <div key={r.key} className={`px-3 py-2.5 text-[13px] ${r.over ? 'bg-red-50/50' : ''}`}>
             <div className="flex items-start gap-2"><div className="flex-1 font-semibold">{projectName(c, r.projectId)}</div>{st(r)}</div>
             <div className="text-[11px] text-[var(--mh-text-2)]">{[showB && blockName(c, r.blockId), showT && teamName(c, r.teamId), r.userName].filter(Boolean).join(' · ')}</div>
+            {coreOf && <CoreBadge s={coreOf(r)} testId="vn-report-core-badge" />}
             <div className="grid grid-cols-3 gap-1 mt-1 text-[12px]"><div>NS <b>{fmtM(r.ns)}</b></div><div>Luỹ kế <b>{r.status === 'submitted' ? fmtM(r.cum) : '—'}</b></div><div>Lead <b>{fmt(r.leads)}</b></div></div>
             <div className="text-[12px] mt-0.5">Nộp Báo cáo <b>{r.dotsSubmitted}/{DOTS_PER_PERIOD}</b></div>
             {r.noBudget && <Badge c="mute">Không còn ngân sách</Badge>}{r.over && <Badge c="err">Vượt NS</Badge>}
@@ -302,7 +307,7 @@ function ProjectRowsTable({ c, rows, levels, onEdit }: { c: VCtx; rows: ProjectR
   );
 }
 
-export function RollupView({ c, period, lines, linesLoaded = true, scope, title, levels = ['block', 'team', 'user'], showFilters = true, allowExport = true }: { c: VCtx; period: string; lines: NsLine[]; linesLoaded?: boolean; scope: RollScope; title: string; levels?: ('block' | 'team' | 'user')[]; showFilters?: boolean; allowExport?: boolean }) {
+export function RollupView({ c, period, lines, linesLoaded = true, scope, title, levels = ['block', 'team', 'user'], showFilters = true, allowExport = true, coreScreen, isBanLeader, isBanDeputy }: { c: VCtx; period: string; lines: NsLine[]; linesLoaded?: boolean; scope: RollScope; title: string; levels?: ('block' | 'team' | 'user')[]; showFilters?: boolean; allowExport?: boolean; coreScreen?: CoreScreen; isBanLeader?: boolean; isBanDeputy?: boolean }) {
   const cd = currentDot(period);
   const [dotN, setDot] = useState(cd >= 1 && cd <= 4 ? cd : cd > 4 ? 4 : 1);
   const [monthView, setMonthView] = useState(false);
@@ -316,7 +321,18 @@ export function RollupView({ c, period, lines, linesLoaded = true, scope, title,
   const [status, setStatus] = useState<StatusFilter>('all');
   const [view, setView] = useState<'project' | 'user'>('project');
   const onlyMissing = status === 'missing';
-  const data = useRollup(c, period, dot, lines, scope, { blockId, teamId, projectId });
+  // MC-22: ô lọc Core team (1 chỗ, 4 màn: Admin / Khối / Ban / Phòng)
+  const coreOn = !!coreScreen && canUseCoreFilterAt(c.role, coreScreen, { isBanLeader, isBanDeputy });
+  const [coreFilter, setCoreFilter] = useState<CoreFilter>('');
+  const core = useCoreTeamIndex(c, coreOn);
+  const coreActive = coreOn && !!coreFilter && !!core.index;
+  const coreOf = coreOn ? (r: { uid: string; projectId: string }) => coreStatusOf(core.index, r.uid, r.projectId) : undefined;
+  const rawData = useRollup(c, period, dot, lines, scope, { blockId, teamId, projectId });
+  const data = useMemo(() => {
+    if (!coreActive) return rawData;
+    const f = filterBlocksByKeep(rawData.blocks, (uid, pid) => coreStatusOf(core.index, uid, pid).status === coreFilter);
+    return { ...rawData, blocks: f.blocks, total: f.total };
+  }, [rawData, coreActive, core.index, coreFilter]);
   // Sửa/Xoá là thao tác trên 1 báo cáo của 1 đợt → tắt ở chế độ Cả tháng.
   const canAdminEdit = !month && isAdm(c) && vnCan(c, 'vn.reports.admin_edit');
   const [adm, setAdm] = useState<{ rep: any; name: string } | null>(null);
@@ -354,10 +370,12 @@ export function RollupView({ c, period, lines, linesLoaded = true, scope, title,
         {showFilters && levels.includes('team') && teamOpts.length > 1 && <Field label="Phòng"><SearchSelect value={teamId} onChange={setTeamId} options={[{ value: '', label: 'Tất cả Phòng' }, ...teamOpts.map((t) => ({ value: t.id, label: t.name }))]} /></Field>}
         {showFilters && <Field label="Dự án"><SearchSelect value={projectId} onChange={setProjectId} options={[{ value: '', label: 'Tất cả dự án' }, ...c.projects.filter((p) => !scope.projectIds || scope.projectIds.includes(p.id)).map((p) => ({ value: p.id, label: p.name }))]} /></Field>}
         <Field label="Trạng thái"><Select value={status} onChange={(v: string) => setStatus(v as StatusFilter)} options={STATUS_OPTS} data-testid="vn-report-status-filter" /></Field>
+        {coreOn && <Field label="Core team"><Select value={coreFilter} onChange={(v: string) => setCoreFilter(v as CoreFilter)} options={CORE_FILTER_OPTIONS_NS} disabled={core.error} title={core.error ? CORE_ERR_TITLE : undefined} data-testid="vn-report-core-filter" /></Field>}
         <div className="h-9 inline-flex rounded-lg border border-[var(--mh-border)] overflow-hidden text-[13px]">{([['project', 'Theo dự án'], ['user', 'Theo người']] as const).map(([v, l]) => <button key={v} onClick={() => setView(v)} className={`px-3 ${view === v ? 'bg-[var(--mh-navy)] text-white' : 'bg-[var(--mh-surface)]'}`}>{l}</button>)}</div>
         <div className="flex-1" />
-        {allowExport && <Btn onClick={() => exportRollupXlsx(c, period, dot, rows, `${exportBaseName({ blockCode: (blockId ? [blockId] : data.blocks.map((b) => b.blockId).filter((b) => b && b !== 'unassigned')).map((b) => blockCodeOf(c.blocks.find((x) => x.id === b)) || b), month: period, teamCode: teamId ? teamCodeOf(c.teams.find((t) => t.id === teamId)) : '', projectName: projectId ? projectName(c, projectId) : '' })} - ${dotLabel}.xlsx`)}>⬇ Xuất Excel</Btn>}
+        {allowExport && <Btn onClick={() => exportRollupXlsx(c, period, dot, rows, `${exportBaseName({ blockCode: (blockId ? [blockId] : data.blocks.map((b) => b.blockId).filter((b) => b && b !== 'unassigned')).map((b) => blockCodeOf(c.blocks.find((x) => x.id === b)) || b), month: period, teamCode: teamId ? teamCodeOf(c.teams.find((t) => t.id === teamId)) : '', projectName: projectId ? projectName(c, projectId) : '' })} - ${dotLabel}.xlsx`, coreOf)}>⬇ Xuất Excel</Btn>}
       </div>
+      {coreOn && <CoreSummary filter={coreFilter} n={kpi.expected} amount={kpi.cum} unit={view === 'project' ? 'dòng' : 'người'} onClear={() => setCoreFilter('')} testId="vn-report-core-summary" />}
       <DotChips period={period} dot={dotN} onChange={(n) => { setMonthView(false); setDot(n); }} month={{ on: month, onClick: () => setMonthView(true) }} />
       {canAdminEdit && dotReportWindow(period, dotN).state === 'closed' && <div className="text-[12px]" data-testid="vn-weekly-admin-closed"><Badge c="warn">Đợt {dotN} đã đóng — Admin vẫn sửa được (bấm «✎ Sửa» ở dòng đã nộp)</Badge></div>}
       <div className="grid grid-cols-2 lg:grid-cols-7 gap-3" data-testid="vn-report-kpis">
@@ -371,7 +389,7 @@ export function RollupView({ c, period, lines, linesLoaded = true, scope, title,
       </div>
       <Card>
         <div className="px-4 py-3 font-semibold text-[14px] border-b border-[var(--mh-border)] flex flex-wrap gap-2 items-center"><span className="flex-1">{title}{view === 'project' && ' · theo Dự án'}</span>{view === 'project' && <span className="text-[12px] font-normal text-[var(--mh-text-2)]">{rows.length} dòng · {rowKpi.submitted}/{rowKpi.expected} dự án đã nộp</span>}</div>
-        {view === 'project' ? <ProjectRowsTable c={c} rows={rows} levels={levels} onEdit={canAdminEdit ? (uid, name) => { const r = repOf(uid); if (r) setAdm({ rep: r, name }); } : undefined} /> : !flatTeams.length ? <Empty>Không có dữ liệu cho bộ lọc này</Empty> : (
+        {view === 'project' ? <ProjectRowsTable c={c} rows={rows} levels={levels} coreOf={coreOf} onEdit={canAdminEdit ? (uid, name) => { const r = repOf(uid); if (r) setAdm({ rep: r, name }); } : undefined} /> : !flatTeams.length ? <Empty>Không có dữ liệu cho bộ lọc này</Empty> : (
           <div className="overflow-x-auto"><table className="w-full min-w-[820px]"><thead><tr><Th>{levels.includes('block') ? 'Khối / Phòng / User' : levels.includes('team') ? 'Phòng / User' : 'User'}</Th><Th>Nộp</Th><Th r>Nộp Báo cáo</Th><Th r>NS</Th><Th r>Chi phí luỹ kế</Th><Th r>{month ? 'Chi cả tháng' : 'Chi đợt này'}</Th><Th r>% dùng</Th><Th r>Lead</Th><Th r>Khách QT</Th><Th r>Số căn chốt</Th><Th r>Giá TB/lead</Th><Th r>Vượt NS</Th></tr></thead><tbody>
             {data.blocks.map((b) => {
               const bk = 'b' + b.blockId;
@@ -396,7 +414,7 @@ export function RollupView({ c, period, lines, linesLoaded = true, scope, title,
                               <Td r>{fmt(u.ns)}</Td><Td r>{fmt(u.cum)}</Td><Td r>{fmt(u.dotCost)}</Td><Td r><Pct pct={u.ns ? Math.round((u.cum / u.ns) * 1000) / 10 : null} over={u.cum > u.ns && u.ns > 0} /></Td><Td r>{fmt(u.leads)}</Td><Td r>{fmt(u.interested)}</Td><Td r>{fmt(u.closedUnits)}</Td><Td r>{u.leads ? fmt(u.cum / u.leads) : '—'}</Td><Td r>{u.over ? <Badge c="err">{u.over}</Badge> : ''}</Td>
                             </tr>
                             {open['u' + u.uid] && u.projects.map((p) => (
-                              <tr key={p.projectId} className="text-[12px]"><Td className="pl-16 text-[var(--mh-text-2)]">{projectName(c, p.projectId)}{p.noBudget && <> <Badge c="mute">Không còn ngân sách</Badge></>}{p.difficulty && <div className="text-[11px] italic">“{p.difficulty}”</div>}</Td><Td /><Td /><Td r>{fmt(p.ns)}</Td><Td r>{fmt(p.cum)}</Td><Td r>{fmt(p.dotCost)}</Td><Td r><Pct pct={p.pct} over={p.over} /></Td><Td r>{fmt(p.leads)}</Td><Td r>{fmt(p.interested)}</Td><Td r>{fmt(p.closedUnits || 0)}</Td><Td r>{p.cpl ? fmt(p.cpl) : '—'}</Td><Td r>{p.over ? <Badge c="err">Vượt</Badge> : ''}</Td></tr>
+                              <tr key={p.projectId} className="text-[12px]"><Td className="pl-16 text-[var(--mh-text-2)]">{projectName(c, p.projectId)}{p.noBudget && <> <Badge c="mute">Không còn ngân sách</Badge></>}{coreOf && <CoreBadge s={coreOf({ uid: u.uid, projectId: p.projectId })} testId="vn-report-core-badge" />}{p.difficulty && <div className="text-[11px] italic">“{p.difficulty}”</div>}</Td><Td /><Td /><Td r>{fmt(p.ns)}</Td><Td r>{fmt(p.cum)}</Td><Td r>{fmt(p.dotCost)}</Td><Td r><Pct pct={p.pct} over={p.over} /></Td><Td r>{fmt(p.leads)}</Td><Td r>{fmt(p.interested)}</Td><Td r>{fmt(p.closedUnits || 0)}</Td><Td r>{p.cpl ? fmt(p.cpl) : '—'}</Td><Td r>{p.over ? <Badge c="err">Vượt</Badge> : ''}</Td></tr>
                             ))}
                           </React.Fragment>
                         ))}
