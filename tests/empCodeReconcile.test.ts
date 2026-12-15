@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as XLSX from 'xlsx';
-import { employeeCodeStatus, employeeCodeStatusLabel, employeeCodeListFilter, empCodeProfileLine } from '../lib/vnext/employeeCode';
+import { employeeCodeStatus, employeeCodeStatusLabel, employeeCodeListFilter, empCodeProfileLine, employeeCodeNotRequired } from '../lib/vnext/employeeCode';
 import { canUseCoreFilter, canUseCoreFilterAt, buildCoreTeamIndex, coreStatusOf } from '../lib/vnext/coreTeamIndex';
 import {
   normName, normCccd, nameSimilar, reconcileEmployeeCodes, buildReconcileWrites, precheck, parseCoreTeamCccdWorkbook, runIdOf,
@@ -45,6 +45,17 @@ describe('employeeCodeStatus / label / list filter', () => {
   });
 });
 
+describe('employeeCodeNotRequired (MC-22c)', () => {
+  it('vai trò miễn → true; user/gdkd → false', () => {
+    for (const role of ['admin', 'super_admin', 'gd_khoi', 'tro_ly_khoi', 'mod']) expect(employeeCodeNotRequired({ role })).toBe(true);
+    for (const role of ['user', 'gdkd']) expect(employeeCodeNotRequired({ role })).toBe(false);
+    expect(employeeCodeNotRequired({ role: 'user', linkedToUid: 'x' })).toBe(true);
+  });
+  it("bộ lọc 'none' bỏ qua vai trò không bắt buộc", () => {
+    const f = (u: any) => employeeCodeListFilter(u, null, 'none');
+    expect([f({ role: 'user' }), f({ role: 'gdkd' }), f({ role: 'admin' }), f({ role: 'gd_khoi' }), f({ role: 'user', employeeCode: 'MH0001' })]).toEqual([true, true, false, false, false]);
+  });
+});
 describe('empCodeProfileLine', () => {
   it('chưa có / tự khai (có gợi ý) / đã xác minh', () => {
     expect(empCodeProfileLine({})).toEqual({ text: 'Mã NV: chưa cập nhật', hint: '' });

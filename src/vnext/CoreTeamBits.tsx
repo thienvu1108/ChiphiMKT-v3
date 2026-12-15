@@ -1,7 +1,7 @@
 /** MC-21: mảnh UI dùng chung cho bộ lọc / nhãn Core team (chỉ hiển thị, không ghi dữ liệu). */
 import React from 'react';
 import { Badge, Btn, fmt } from './ui';
-import { employeeCodeStatus, employeeCodeStatusLabel, hasValidEmployeeCode, normalizeEmployeeCode } from '../../lib/vnext/employeeCode';
+import { employeeCodeStatus, employeeCodeStatusLabel, employeeCodeNotRequired, hasValidEmployeeCode, normalizeEmployeeCode } from '../../lib/vnext/employeeCode';
 import { coreFilterName, type CoreFilter, type CoreStatus } from '../../lib/vnext/coreTeamIndex';
 
 export const CORE_ERR_TITLE = 'Không tải được Core team';
@@ -36,6 +36,9 @@ export function EmpCodeCell({ user, index, testId = 'vn-users-empcode-cell' }: {
   const st = employeeCodeStatus(user);
   const has = hasValidEmployeeCode(user);
   const code = has ? normalizeEmployeeCode(user.employeeCode) : '';
+  if (!has && employeeCodeNotRequired(user)) {
+    return <span className="text-[13px] text-[#CBD5E1]" title="Vai trò này không bắt buộc Mã NV" data-testid={testId} data-empcode-status="na">—</span>;
+  }
   const n = code ? index?.projectsOfCode.get(code)?.size || 0 : 0;
   const tone = st === 'verified' ? 'bg-[#E7F5EF] text-[#0F7B54]' : st === 'self' ? 'bg-[#FEF3E2] text-[#B45309]' : st === 'conflict' ? 'bg-[#FCEBEA] text-[#B42318]' : 'bg-[#F1F5F9] text-[#64748B]';
   return (

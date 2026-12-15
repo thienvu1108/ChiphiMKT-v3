@@ -38,6 +38,13 @@ export function isEmployeeCodeExempt(profile: any, opts: EmpCodeExemptOpts = {})
   if (isBoProfile(profile) || profile.linkedToUid || profile.mergedInto) return true;
   return KYC_EXEMPT.includes(normalizeRoleKey(profile.role));
 }
+/** MC-22c: vai trò/hồ sơ KHÔNG bắt buộc Mã NV (chỉ để hiển thị/lọc danh sách; không đổi popup bắt buộc). */
+export function employeeCodeNotRequired(user: any): boolean {
+  if (!user) return true;
+  if (isEmployeeCodeExempt(user)) return true;
+  const r = normalizeRoleKey(user.role);
+  return r === 'gd_khoi' || r === 'tro_ly_khoi';
+}
 export function needsEmployeeCode(
   profile: any,
   opts: EmpCodeExemptOpts & { vnGate?: boolean } = {},
@@ -77,7 +84,7 @@ export function employeeCodeListFilter(user: any, index: Pick<CoreIndex, 'projec
   const code = has ? normalizeEmployeeCode(user.employeeCode) : '';
   switch (filter) {
     case 'has': return has;
-    case 'none': return !has;
+    case 'none': return !has && !employeeCodeNotRequired(user);
     case 'core': return has && !!index?.projectsOfCode.get(code)?.size;
     case 'outside': return has && !index?.projectsOfCode.get(code)?.size;
     case 'self': return employeeCodeStatus(user) === 'self';
