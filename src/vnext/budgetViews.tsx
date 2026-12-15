@@ -20,12 +20,27 @@ import { useSupport, SupportBadge, LineHistoryModal, StatusSplitKpis } from './S
 import { effectiveStatus, splitByStatus, payOf } from '../../lib/vnext/support';
 import { BAN_STATUS_LABEL, effectiveBanStatus, banReasonText } from '../../lib/vnext/banSupport';
 import { usePayMap } from './payStatus';
+import { useCoreTeamIndex } from './useCoreTeamIndex';
+import { useCoreLines } from './useCoreLines';
+import { CoreBadge, CoreSummary, CORE_ERR_TITLE } from './CoreTeamBits';
+import { CORE_FILTER_OPTIONS_NS, coreStatusOf, type CoreFilter } from '../../lib/vnext/coreTeamIndex';
+import { hasValidEmployeeCode } from '../../lib/vnext/employeeCode';
 import { PayGateBanner } from './SupportViews';
 import { useMyKyc } from './KycViews';
 import { accountsOf, defaultAccount, snapOf, snapLabel, maskTail, hasPayInfo } from '../../lib/vnext/kyc';
 
 /** Cột «Tỉ lệ hỗ trợ MKT» = % của dự án theo kỳ đang xem (cuối kỳ 20/M). Kỳ < 12/2026: riêng dự án → Ban; từ 12/2026 chỉ riêng dự án + nút «i» ghi chú. */
 const PctTh = () => <Th r><span className="hidden sm:inline">Tỉ lệ hỗ trợ MKT</span><span className="sm:hidden">% HT MKT</span></Th>;
+/** MC-22: dòng chỉ đọc «Bạn thuộc / không thuộc Core team dự án này» (chỉ khi user đã có Mã NV). */
+function MyCoreInfo({ c, index, projectId }: { c: VCtx; index: ReturnType<typeof useCoreTeamIndex>['index']; projectId: string }) {
+  const prof = c.profile || c.users.find((u: any) => (u.uid || u.id) === c.uid);
+  if (!index || !hasValidEmployeeCode(prof)) return null;
+  const s = coreStatusOf(index, c.uid, projectId);
+  return s.status === 'core'
+    ? <div className="text-[11px] text-[var(--mh-ok)]" data-testid="vn-myreg-core-info" data-core="core">Bạn thuộc Core team dự án này{s.selfDeclared ? ' · tự khai' : ''}</div>
+    : <div className="text-[11px] text-[var(--mh-text-3)]" data-testid="vn-myreg-core-info" data-core="outside">Bạn không thuộc Core team dự án này</div>;
+}
+
 function PctTd({ c, pid, period }: { c: VCtx; pid: string; period: string }) {
   const proj = c.projects.find((p) => p.id === pid);
   const e = baseSupportPctAtPeriod(proj, c.banKds || [], period);
@@ -108,6 +123,7 @@ export function MyRegistration({ c, period, lines, linesLoaded = true }: { c: VC
   const total = mine.reduce((s, l) => s + Number(l.amount || 0), 0);
   const sup = useSupport(c, [period], { mine: true });
   const [lineHist, setLineHist] = useState<NsLine | null>(null);
+  const coreMine = useCoreTeamIndex(c, true);
   const myKyc = useMyKyc(c);
   const myPay = myKyc === undefined ? undefined : hasPayInfo(myKyc);
   const payMine = usePayMap(c.db);
@@ -182,6 +198,7 @@ export function MyRegistration({ c, period, lines, linesLoaded = true }: { c: VC
               return (
                 <div key={l.id} className="rounded-xl border border-[var(--mh-border,var(--mh-border))] bg-[var(--mh-surface,#fff)] p-3 space-y-1.5">
                   <div className="flex items-start gap-2"><div className="font-semibold text-[14px] flex-1 min-w-0 truncate">{projectName(c, l.projectId)}</div><SupportBadge status={st(l)} /></div>
+                  <MyCoreInfo c={c} index={coreMine.index} projectId={l.projectId} />
                   <MobilePct c={c} pid={l.projectId} period={period} />
                   <div className="text-[18px] font-bold tabular-nums">{edit[l.id] != null ? <MoneyInput value={edit[l.id]} onChange={(v: number) => setEdit({ ...edit, [l.id]: v })} className="w-full" /> : <>{fmt(l.amount)} đ</>}</div>
                   <div className="text-[11px] text-[var(--mh-text-2,var(--mh-text-2))]" data-testid="vn-line-pay">TK nhận: {edit[l.id] != null ? <PaySelect value={editPay[l.id] || l.payAccount?.id || ''} onChange={(v) => setEditPay({ ...editPay, [l.id]: v })} testId="vn-edit-pay" /> : (l.payAccount ? snapLabel(l.payAccount) : defAcc ? snapLabel(snapOf(defAcc)) + ' (mặc định)' : '—')}</div>
@@ -205,7 +222,7 @@ export function MyRegistration({ c, period, lines, linesLoaded = true }: { c: VC
               const byOther = last && last.byUid !== c.uid;
               return (
                 <tr key={l.id}>
-                  <Td><div className="font-medium">{projectName(c, l.projectId)}</div>{edit[l.id] != null ? <div className="mt-1 max-w-[260px]"><PaySelect value={editPay[l.id] || l.payAccount?.id || ''} onChange={(v) => setEditPay({ ...editPay, [l.id]: v })} testId="vn-edit-pay" /></div> : <div className="text-[11px] text-[var(--mh-text-2)]" data-testid="vn-line-pay">TK nhận: {l.payAccount ? snapLabel(l.payAccount) : defAcc ? snapLabel(snapOf(defAcc)) + ' (mặc định)' : '—'}</div>}{showCoImpl && <div className="text-[11px] text-[var(--mh-text-2)] mt-0.5" data-testid="vn-line-coimpl">Người cùng triển khai: {edit[l.id] != null ? <Input value={editCo[l.id] ?? l.coImplementer ?? ''} onChange={(e: any) => setEditCo({ ...editCo, [l.id]: e.target.value })} placeholder="Họ và tên" className="mt-1 h-8 max-w-[260px]" /> : <b>{l.coImplementer || '—'}</b>}</div>}{byOther && <div className="text-[11px] text-[var(--mh-warn)]">Đã được {last.byName} điều chỉnh{last.reason ? `: ${last.reason}` : ''}</div>}{l.teamId && l.teamId !== c.teamId && <div className="text-[11px] text-[var(--mh-err)]" data-testid="vn-ns-old-team">Đăng ký ở Phòng cũ: {teamName(c, l.teamId)} — không tính vào Ngân sách Phòng hiện tại</div>}</Td>
+                  <Td><div className="font-medium">{projectName(c, l.projectId)}</div><MyCoreInfo c={c} index={coreMine.index} projectId={l.projectId} />{edit[l.id] != null ? <div className="mt-1 max-w-[260px]"><PaySelect value={editPay[l.id] || l.payAccount?.id || ''} onChange={(v) => setEditPay({ ...editPay, [l.id]: v })} testId="vn-edit-pay" /></div> : <div className="text-[11px] text-[var(--mh-text-2)]" data-testid="vn-line-pay">TK nhận: {l.payAccount ? snapLabel(l.payAccount) : defAcc ? snapLabel(snapOf(defAcc)) + ' (mặc định)' : '—'}</div>}{showCoImpl && <div className="text-[11px] text-[var(--mh-text-2)] mt-0.5" data-testid="vn-line-coimpl">Người cùng triển khai: {edit[l.id] != null ? <Input value={editCo[l.id] ?? l.coImplementer ?? ''} onChange={(e: any) => setEditCo({ ...editCo, [l.id]: e.target.value })} placeholder="Họ và tên" className="mt-1 h-8 max-w-[260px]" /> : <b>{l.coImplementer || '—'}</b>}</div>}{byOther && <div className="text-[11px] text-[var(--mh-warn)]">Đã được {last.byName} điều chỉnh{last.reason ? `: ${last.reason}` : ''}</div>}{l.teamId && l.teamId !== c.teamId && <div className="text-[11px] text-[var(--mh-err)]" data-testid="vn-ns-old-team">Đăng ký ở Phòng cũ: {teamName(c, l.teamId)} — không tính vào Ngân sách Phòng hiện tại</div>}</Td>
                   <PctTd c={c} pid={l.projectId} period={period} />
                   <Td r>{edit[l.id] != null ? <MoneyInput value={edit[l.id]} onChange={(v: number) => setEdit({ ...edit, [l.id]: v })} className="w-[120px] sm:w-[160px] ml-auto" /> : <b>{fmt(l.amount)}</b>}</Td>
                   <Td><SupportBadge status={st(l)} />{st(l) === 'need_pay' && <div className="text-[11px] text-[var(--mh-warn)]" data-testid="vn-my-needpay">Cập nhật thông tin thanh toán để được duyệt</div>}{st(l) === 'reapproval' && <div className="text-[11px] text-[var(--mh-warn)]" data-testid="vn-my-reappr">Đã duyệt {fmt(sup[l.id]!.amount)} đ · chờ duyệt lại</div>}{sup[l.id]?.status === 'rejected' && sup[l.id]?.reason && <div className="text-[11px] text-[var(--mh-err)] max-w-[200px]">{sup[l.id]?.reason}</div>}{(() => { const b = effectiveBanStatus(l, sup[l.id]); return (b === 'pending' || b === 'rejected') ? <div className={`text-[11px] max-w-[200px] ${b === 'rejected' ? 'text-[var(--mh-err,var(--mh-err))]' : 'text-[var(--mh-pending,#7C3AED)]'}`} data-testid="vn-my-ban">{b === 'pending' ? 'Chờ Ban' : 'Ban từ chối'}{banReasonText(sup[l.id]) ? ` — ${banReasonText(sup[l.id])}` : ''}</div> : null; })()}</Td>
@@ -251,8 +268,11 @@ export function ProjectOverview({ c, rows, period, showGdk, showTeams, title = '
 }
 
 /** Tab "Ngân sách Phòng" — GĐKD sửa dòng user (bắt buộc lý do) + dòng bổ sung GĐKD chung. readOnly cho GĐK / Kế toán / Trưởng ban. */
-export function TeamBudget({ c, teamId, period, lines, linesLoaded = true, readOnly }: { c: VCtx; teamId: string; period: string; lines: NsLine[]; linesLoaded?: boolean; readOnly?: boolean }) {
+export function TeamBudget({ c, teamId, period, lines: linesAll, linesLoaded = true, readOnly, noCoreFilter }: { c: VCtx; teamId: string; period: string; lines: NsLine[]; linesLoaded?: boolean; readOnly?: boolean; noCoreFilter?: boolean }) {
   const { toast, node } = useToast();
+  // MC-22: ô lọc Core team (GĐKD dùng được ở màn Phòng của mình). `lines` = dòng sau lọc; `linesAll` = đầy đủ (cho kiểm tra trùng khi thêm).
+  const cl = useCoreLines<NsLine>(c, 'phong', linesAll, !!noCoreFilter);
+  const lines = cl.lines as NsLine[];
   useLocks(c.db);
   const open = windowOpenFor(c, period);
   const openEdit = windowOpenFor(c, period, 'nsEdit');
@@ -331,8 +351,10 @@ export function TeamBudget({ c, teamId, period, lines, linesLoaded = true, readO
           {canEditSupp && <Btn small primary onClick={() => setSupp({ projectId: '', amount: 0 })}>+ NS bổ sung GĐKD</Btn>}
           {isSa && <label className="flex items-center gap-1.5 text-[12px]"><input type="checkbox" checked={showDeleted} onChange={(e) => setShowDeleted(e.target.checked)} data-testid="vn-sa-ns-show-deleted" /> Hiện dòng đã xoá</label>}
           {isSa && <Btn small primary onClick={() => setSaAdd(true)} data-testid="vn-sa-ns-add">+ Thêm đăng ký cho user</Btn>}
+          {cl.on && <Select value={cl.filter} onChange={(v: string) => cl.setFilter(v as CoreFilter)} options={CORE_FILTER_OPTIONS_NS} disabled={cl.core.error} title={cl.core.error ? CORE_ERR_TITLE : 'Lọc theo Core team'} data-testid="vn-teambudget-core-filter" className="!h-8 text-[12px]" />}
           <Btn small onClick={() => setHist(true)}>Lịch sử</Btn>
         </div>
+        {cl.on && cl.filter && <div className="px-4 py-2"><CoreSummary filter={cl.filter} n={userLines.length} amount={sum.users} unit="dòng đăng ký" onClear={() => cl.setFilter('')} testId="vn-teambudget-core-summary" /></div>}
         <LegacyFlag amount={sum.gdkd} what="NS bổ sung GĐKD cũ" />
         {!linesLoaded ? <LoadingBlock /> : !sum.rows.length && !deletedUser.length ? <Empty>Chưa có đăng ký trong kỳ</Empty> : (
           <div className="overflow-x-auto"><table data-mh-responsive className="w-full"><thead><tr><Th>Dự án / User</Th><PctTh /><Th>Trạng thái</Th><Th r>NS user</Th><Th r>Tổng</Th><Th></Th></tr></thead><tbody>
@@ -350,7 +372,7 @@ export function TeamBudget({ c, teamId, period, lines, linesLoaded = true, readO
                   {expanded[r.projectId] && ul.map((l) => {
                     const last = (l.history || []).slice(-1)[0];
                     return (
-                      <tr key={l.id}><Td className="pl-8">{l.ownerName || userName(c, l.ownerUid)}{convTag(l)}{isSa && isSaCreated(l) && <span className="ml-1 rounded bg-[#FEF3C7] px-1 text-[10px] text-[#92400E]" data-testid="vn-sa-ns-tag">SA tạo</span>}{last?.reason && <div className="text-[11px] text-[var(--mh-warn)]">Sửa bởi {last.byName}: {last.reason}</div>}</Td><PctTd c={c} pid={l.projectId} period={period} /><Td data-testid="vn-team-line-st"><SupportBadge status={stOf(l)} />{supT[l.id]?.status === 'rejected' && supT[l.id]?.reason && <div className="text-[11px] text-[var(--mh-err)] max-w-[200px]">{supT[l.id]?.reason}</div>}{(() => { const b = effectiveBanStatus(l, supT[l.id]); return (b === 'pending' || b === 'rejected') ? <div className={`text-[11px] max-w-[200px] ${b === 'rejected' ? 'text-[var(--mh-err,var(--mh-err))]' : 'text-[var(--mh-pending,#7C3AED)]'}`} data-testid="vn-team-ban">{b === 'pending' ? 'Chờ Ban' : 'Ban từ chối'}{banReasonText(supT[l.id]) ? ` — ${banReasonText(supT[l.id])}` : ''}</div> : null; })()}</Td><Td r>{fmt(l.amount)}</Td><Td /><Td r className="whitespace-nowrap">{isSa ? <>
+                      <tr key={l.id}><Td className="pl-8">{l.ownerName || userName(c, l.ownerUid)}{convTag(l)}{cl.on && <CoreBadge s={cl.statusOf(l.ownerUid, l.projectId)} testId="vn-teambudget-core-badge" />}{isSa && isSaCreated(l) && <span className="ml-1 rounded bg-[#FEF3C7] px-1 text-[10px] text-[#92400E]" data-testid="vn-sa-ns-tag">SA tạo</span>}{last?.reason && <div className="text-[11px] text-[var(--mh-warn)]">Sửa bởi {last.byName}: {last.reason}</div>}</Td><PctTd c={c} pid={l.projectId} period={period} /><Td data-testid="vn-team-line-st"><SupportBadge status={stOf(l)} />{supT[l.id]?.status === 'rejected' && supT[l.id]?.reason && <div className="text-[11px] text-[var(--mh-err)] max-w-[200px]">{supT[l.id]?.reason}</div>}{(() => { const b = effectiveBanStatus(l, supT[l.id]); return (b === 'pending' || b === 'rejected') ? <div className={`text-[11px] max-w-[200px] ${b === 'rejected' ? 'text-[var(--mh-err,var(--mh-err))]' : 'text-[var(--mh-pending,#7C3AED)]'}`} data-testid="vn-team-ban">{b === 'pending' ? 'Chờ Ban' : 'Ban từ chối'}{banReasonText(supT[l.id]) ? ` — ${banReasonText(supT[l.id])}` : ''}</div> : null; })()}</Td><Td r>{fmt(l.amount)}</Td><Td /><Td r className="whitespace-nowrap">{isSa ? <>
                         <Btn small onClick={() => setSaEdit(l)} disabled={isNsLinePaid(l, supT[l.id])} title={isNsLinePaid(l, supT[l.id]) ? 'Đã chi tiền — không sửa được' : undefined} data-testid="vn-sa-ns-edit">Sửa</Btn>{' '}
                         <Btn small danger onClick={() => setSaDel(l)} disabled={isNsLinePaid(l, supT[l.id])} title={isNsLinePaid(l, supT[l.id]) ? 'Đã chi tiền — không xoá được' : undefined} data-testid="vn-sa-ns-delete">Xoá</Btn>
                       </> : canEditUsers && <Btn small onClick={() => setEditing({ line: l, amount: Number(l.amount), reason: '' })}>Sửa</Btn>}</Td></tr>
@@ -388,7 +410,7 @@ export function TeamBudget({ c, teamId, period, lines, linesLoaded = true, readO
         </div>}
       </Modal>
       <HistoryModal open={hist} onClose={() => setHist(false)} lines={teamLines} c={c} />
-      {isSa && saAdd && <SaAddModal c={c} teamId={teamId} period={period} lines={lines} projectOpts={projectOptions(c)} onClose={() => setSaAdd(false)} toast={toast} />}
+      {isSa && saAdd && <SaAddModal c={c} teamId={teamId} period={period} lines={linesAll} projectOpts={projectOptions(c)} onClose={() => setSaAdd(false)} toast={toast} />}
       {isSa && saEdit && <SaEditModal c={c} line={saEdit} status={stOf(saEdit)} paid={isNsLinePaid(lines.find((l) => l.id === saEdit.id) || saEdit, supT[saEdit.id])} projectOpts={projectOptions(c)} onClose={() => setSaEdit(null)} toast={toast} />}
       {isSa && saReverse && <SaReverseMoveModal c={c} line={saReverse} onClose={() => setSaReverse(null)} toast={toast} />}
       {isSa && saDel && <SaDeleteModal c={c} line={saDel} support={supT[saDel.id]} status={stOf(saDel)} onClose={() => setSaDel(null)} toast={toast} />}
@@ -398,8 +420,11 @@ export function TeamBudget({ c, teamId, period, lines, linesLoaded = true, readO
 }
 
 /** Ngân sách Khối (thay màn "Ngân sách Khối" cũ). Phòng chỉ đọc với GĐK; GĐK nhập dòng bổ sung GĐK. Admin: mọi Khối. */
-export function KhoiBudget({ c, blockIds, period, lines, linesLoaded = true, defaultAll = false }: { c: VCtx; blockIds: string[]; period: string; lines: NsLine[]; linesLoaded?: boolean; defaultAll?: boolean }) {
+export function KhoiBudget({ c, blockIds, period, lines: linesAll, linesLoaded = true, defaultAll = false }: { c: VCtx; blockIds: string[]; period: string; lines: NsLine[]; linesLoaded?: boolean; defaultAll?: boolean }) {
   const { toast, node } = useToast();
+  // MC-22: ô lọc Core team — mọi con số của màn (KPI, Phòng, Dự án) tính trên dòng sau lọc.
+  const cl = useCoreLines<NsLine>(c, 'khoi', linesAll);
+  const lines = cl.lines as NsLine[];
   const showAllOpt = defaultAll || (isAdm(c) && blockIds.length > 1);
   const [blockId, setBlockId] = useState(showAllOpt ? '' : (blockIds[0] || ''));
   const [openTeam, setOpenTeam] = useState<string>('');
@@ -463,6 +488,12 @@ export function KhoiBudget({ c, blockIds, period, lines, linesLoaded = true, def
       <div className="flex flex-wrap gap-2 items-end">
         {blockIds.length > 1 && <Field label="Khối"><SearchSelect value={bid} onChange={setBlockId} data-testid="vn-ns-khoi-filter" options={[...(showAllOpt ? [{ value: '', label: 'Tất cả các Khối' }] : []), ...blockIds.map((b) => ({ value: b, label: blockName(c, b) }))]} /></Field>}
       </div>
+      {cl.on && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Field label="Core team"><Select value={cl.filter} onChange={(v: string) => cl.setFilter(v as CoreFilter)} options={CORE_FILTER_OPTIONS_NS} disabled={cl.core.error} title={cl.core.error ? CORE_ERR_TITLE : undefined} data-testid="vn-khoibudget-core-filter" /></Field>
+          <CoreSummary filter={cl.filter} n={lines.filter((l) => l.period === period && !l.deleted && (l.kind === 'user' || l.kind === 'khoi')).length} amount={sum.total} unit="dòng đăng ký" onClear={() => cl.setFilter('')} testId="vn-khoibudget-core-summary" />
+        </div>
+      )}
       <WindowBanner c={c} period={period} />
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <span hidden data-testid="vn-ns-khoi-total" data-v={sum.total} data-phong={sum.phong} data-gdk={sum.gdk} data-block={allMode ? 'ALL' : bid} />
@@ -482,7 +513,7 @@ export function KhoiBudget({ c, blockIds, period, lines, linesLoaded = true, def
             return (
               <React.Fragment key={(t.blockId || '') + t.teamId}>
                 <tr>{allMode && <Td className="text-[12px] text-[var(--mh-text-2)]">{blockName(c, t.blockId || team?.blockId)}</Td>}<Td className="font-medium">{teamName(c, t.teamId)}</Td><Td>{(team?.status || 'active') === 'inactive' ? <Badge c="mute">Ngừng hoạt động</Badge> : <Badge c="ok">Hoạt động</Badge>}</Td><Td r>{fmt(t.users)}</Td><Td r className="font-semibold">{fmt(t.total)}<LegacyChip amount={t.gdkd} /></Td><Td r><Btn small onClick={() => setOpenTeam(openTeam === t.teamId ? '' : t.teamId)}>{openTeam === t.teamId ? 'Đóng' : 'Xem ›'}</Btn></Td></tr>
-                {openTeam === t.teamId && <tr><td colSpan={allMode ? 6 : 5} className="p-3 bg-[#FAFBFD]"><TeamBudget c={c} teamId={t.teamId} period={period} lines={lines} readOnly={!isAdm(c)} /></td></tr>}
+                {openTeam === t.teamId && <tr><td colSpan={allMode ? 6 : 5} className="p-3 bg-[#FAFBFD]"><TeamBudget c={c} teamId={t.teamId} period={period} lines={lines} readOnly={!isAdm(c)} noCoreFilter /></td></tr>}
               </React.Fragment>
             );
           })}
@@ -526,6 +557,7 @@ export function KhoiRegistration({ c, period, lines, linesLoaded = true, blockId
   const [editCo, setEditCo] = useState<Record<string, string>>({});
   const [edit, setEdit] = useState<Record<string, number>>({});
   const [hist, setHist] = useState(false);
+  const coreMine = useCoreTeamIndex(c, true);
   const canReg = canRegisterAsKhoi(c.role) && !!bid && c.myBlockIds.includes(bid);
   const total = mine.reduce((s, l) => s + Number(l.amount || 0), 0);
   const actor = { uid: c.uid, role: c.role, blockIds: c.myBlockIds };
@@ -578,7 +610,7 @@ export function KhoiRegistration({ c, period, lines, linesLoaded = true, blockId
           <div className="overflow-x-auto"><table data-mh-responsive className="w-full"><thead><tr><Th>Dự án</Th><PctTh /><Th r>Ngân sách (đ)</Th><Th>Cập nhật</Th><Th></Th></tr></thead><tbody>
             {mine.map((l) => (
               <tr key={l.id}>
-                <Td><div className="font-medium">{projectName(c, l.projectId)}</div>{showCoImpl && <div className="text-[11px] text-[var(--mh-text-2)] mt-0.5" data-testid="vn-khoi-line-coimpl">Người cùng triển khai: {edit[l.id] != null ? <Input value={editCo[l.id] ?? l.coImplementer ?? ''} onChange={(e: any) => setEditCo({ ...editCo, [l.id]: e.target.value })} placeholder="Họ và tên" className="mt-1 h-8 max-w-[260px]" /> : <b>{l.coImplementer || '—'}</b>}</div>}</Td>
+                <Td><div className="font-medium">{projectName(c, l.projectId)}</div><MyCoreInfo c={c} index={coreMine.index} projectId={l.projectId} />{showCoImpl && <div className="text-[11px] text-[var(--mh-text-2)] mt-0.5" data-testid="vn-khoi-line-coimpl">Người cùng triển khai: {edit[l.id] != null ? <Input value={editCo[l.id] ?? l.coImplementer ?? ''} onChange={(e: any) => setEditCo({ ...editCo, [l.id]: e.target.value })} placeholder="Họ và tên" className="mt-1 h-8 max-w-[260px]" /> : <b>{l.coImplementer || '—'}</b>}</div>}</Td>
                 <PctTd c={c} pid={l.projectId} period={period} />
                 <Td r>{edit[l.id] != null ? <MoneyInput value={edit[l.id]} onChange={(v: number) => setEdit({ ...edit, [l.id]: v })} className="w-[120px] sm:w-[160px] ml-auto" /> : <b>{fmt(l.amount)}</b>}</Td>
                 <Td className="text-[12px] text-[var(--mh-text-2)] whitespace-nowrap">{vnTime(l.updatedAt)}</Td>

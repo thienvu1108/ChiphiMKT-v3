@@ -8,6 +8,7 @@ import { KhoiBudget, KhoiRegistration } from './budgetViews';
 import { RollupView, WeeklyForm } from './weeklyViews';
 import { LegacyBudgetPage } from './LegacyBudgetPage';
 import { Btn } from './ui';
+import { isBanKdLeader, isBanKdDeputy } from '../lib/orgPermissions';
 import { AdminNsRecords, SupportReviewPanel, SUPPORT_PERIOD_KEY } from './SupportViews';
 
 /** Quản lý Báo cáo (Admin / Mod / Kế toán). */
@@ -17,7 +18,7 @@ export function ReportMgmtPage({ c }: { c: VCtx }) {
   return (
     <Shell title="Quản lý Báo cáo" sub="Báo cáo tuần toàn hệ thống: Khối → Phòng → User, tình trạng Đã nộp / Chưa nộp, xuất Excel.">
       <div className="flex flex-wrap gap-2 items-end"><Field label="Tháng (kỳ)"><PeriodPicker value={period} onChange={setPeriod} settings={c.settings} db={c.db} /></Field></div>
-      <RollupView c={c} period={period} lines={lines} linesLoaded={linesLoaded} scope={{}} title="Báo cáo tuần theo Khối → Phòng → User" />
+      <RollupView c={c} period={period} lines={lines} linesLoaded={linesLoaded} scope={{}} title="Báo cáo tuần theo Khối → Phòng → User" coreScreen="admin" />
     </Shell>
   );
 }
@@ -64,7 +65,7 @@ export function KhoiVNext({ c, mode, activeBlockId }: { c: VCtx; mode: 'budget' 
         : mode === 'register' ? <React.Fragment key={'g' + sc.selected}><KhoiRegistration c={c} period={period} lines={lines} linesLoaded={linesLoaded} blockIds={blockIds} /></React.Fragment>
         : mode === 'myweekly' ? <React.Fragment key={'w' + sc.selected}>{(c.role === 'gd_khoi' || c.role === 'tro_ly_khoi') ? <WeeklyForm c={c} period={period} lines={lines} linesLoaded={linesLoaded} blockId={sc.selected} initialDot={wkHint && wkHint.period === period ? wkHint.dot : undefined} /> : <Card className="p-5 text-[13px]">Mục «Báo cáo tuần» dành cho Giám đốc Khối / Trợ lý Khối đã Đăng ký MKT.</Card>}</React.Fragment>
         : mode === 'budget' ? <React.Fragment key={sc.selected}><KhoiBudget c={c} blockIds={blockIds} period={period} lines={lines} linesLoaded={linesLoaded} /></React.Fragment>
-        : <React.Fragment key={"r" + sc.selected}><RollupView c={c} period={period} lines={lines} linesLoaded={linesLoaded} scope={{ blockIds }} title={`Báo cáo Khối · ${blockName(c, sc.selected)} · Phòng → User`} levels={['team', 'user']} /></React.Fragment>}
+        : <React.Fragment key={"r" + sc.selected}><RollupView c={c} period={period} lines={lines} linesLoaded={linesLoaded} scope={{ blockIds }} title={`Báo cáo Khối · ${blockName(c, sc.selected)} · Phòng → User`} levels={['team', 'user']} coreScreen="khoi" /></React.Fragment>}
       </>}
     </div>
   );
@@ -75,11 +76,15 @@ export function BanReport({ c, banKdIds }: { c: VCtx; banKdIds: string[] }) {
   const [period, setPeriod] = useState(defaultPeriod(c.settings));
   const { lines, loaded: linesLoaded } = useNsLines(c, [period], 'all');
   const projectIds = c.projects.filter((p) => banKdIds.includes(p.banKdId)).map((p) => p.id);
+  const me = { uid: c.uid, email: c.email, role: c.role } as any;
+  const myBans = (c.banKds || []).filter((b: any) => banKdIds.includes(b.id));
+  const isBanLeader = myBans.some((b: any) => isBanKdLeader(b, me, me));
+  const isBanDeputy = myBans.some((b: any) => isBanKdDeputy(b, me, me));
   return (
     <div className="space-y-3 font-['Be_Vietnam_Pro',sans-serif]">
       <div className="flex flex-wrap gap-2 items-end"><Field label="Kỳ"><PeriodPicker value={period} onChange={setPeriod} settings={c.settings} db={c.db} /></Field></div>
       {!projectIds.length ? <Card className="p-5 text-[13px]">Ban chưa có dự án.</Card>
-        : <RollupView c={c} period={period} lines={lines} linesLoaded={linesLoaded} scope={{ projectIds }} title="Báo cáo Ban KD · theo Khối → Phòng → User (chỉ dự án của Ban)" />}
+        : <RollupView c={c} period={period} lines={lines} linesLoaded={linesLoaded} scope={{ projectIds }} title="Báo cáo Ban KD · theo Khối → Phòng → User (chỉ dự án của Ban)" coreScreen="ban" isBanLeader={isBanLeader} isBanDeputy={isBanDeputy} />}
     </div>
   );
 }

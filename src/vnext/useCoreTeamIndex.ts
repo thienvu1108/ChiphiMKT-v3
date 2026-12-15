@@ -29,6 +29,9 @@ export function loadCoreTeamData(db: any): Promise<Loaded> {
   return entry.promise;
 }
 
+/** MC-22: xoá cache sau khi Admin áp dụng đối chiếu Mã NV để lần đọc sau lấy dữ liệu mới. */
+export function clearCoreTeamCache(db: any): void { cache.delete(db); }
+
 export function useCoreTeamIndex(c: { db: any }, enabled: boolean): { index: CoreIndex | null; coreDocs: CoreDocIn[]; codes: CodeDocIn[]; loaded: boolean; error: boolean } {
   const cached = enabled ? cache.get(c.db)?.data : undefined;
   const [state, setState] = useState<{ data?: Loaded; error: boolean; loaded: boolean }>({ data: cached, error: false, loaded: !!cached });

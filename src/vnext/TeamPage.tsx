@@ -6,6 +6,7 @@ import { doc, updateDoc } from 'firebase/firestore';
 import { Shell, Card, Btn, Badge, Th, Td, Field, Select, Tabs, Empty, Modal, useToast , SearchSelect } from './ui';
 import { type VCtx, isAdm, canViewAll, gdkdTeams, teamName, blockName, userName, uidOf, blockOfTeam, useNsLines, projectName} from './ctx';
 import { RenameUserButton } from './RenameUser';
+import { EmpCodeCell } from './CoreTeamBits';
 import { asArr } from './ctx';
 import { visibleTeams, canRegisterAsUser, canRegisterUserNs, isTeamActive } from '../../lib/vnext/budget';
 import { persistTeamFilter, readStoredTeamFilter, resolveTeamFilter } from '../../lib/vnext/teamFilter';
@@ -107,7 +108,7 @@ export default function TeamPage({ c, navReq }: { c: VCtx; navReq?: { tab: strin
           {curTab === 'budget' && <TeamBudget c={c} teamId={tid} period={period} lines={lines} linesLoaded={linesLoaded} readOnly={!(isAdm(c) || isGdkdHere)} />}
           {curTab === 'weekly' && <React.Fragment key={wkHint ? `${wkHint.period}_${wkHint.dot}` : 'w'}><WeeklyForm c={c} period={period} lines={lines} linesLoaded={linesLoaded} initialDot={wkHint && wkHint.period === period ? wkHint.dot : undefined} /></React.Fragment>}
           {curTab === 'approvals' && <ApprovalsPanel c={c} filter={(r) => r.teamId === tid} />}
-          {curTab === 'team-report' && <RollupView c={c} period={period} lines={lines} linesLoaded={linesLoaded} scope={{ teamIds: [tid] }} title={`Báo cáo Phòng ${teamName(c, tid)}`} levels={['user']} />}
+          {curTab === 'team-report' && <RollupView c={c} period={period} lines={lines} linesLoaded={linesLoaded} scope={{ teamIds: [tid] }} title={`Báo cáo Phòng ${teamName(c, tid)}`} levels={['user']} coreScreen="phong" />}
           {curTab === 'members' && <Members c={c} teamId={tid} />}
           {curTab === 'nt' && <TeamNt c={c} tid={tid} period={period} />}
         </>
@@ -141,13 +142,14 @@ function Members({ c, teamId }: { c: VCtx; teamId: string }) {
                 <div className="font-semibold text-[14px]">{m.fullName || m.displayName || '—'}</div>
                 <div className="text-[11px] text-[var(--mh-text-2,var(--mh-text-2))] break-all">{m.email}</div>
                 <div className="text-[12px]">Vai trò: <b>{m.role || 'user'}</b></div>
+                <div className="text-[12px] flex items-center gap-1">Mã NV: <EmpCodeCell user={m} testId="vn-team-empcode-m" /></div>
                 <KycCells k={kycs[uidOf(m)]} canSee={canSeeKyc || uidOf(m) === c.uid} compact />
                 <div className="pt-1"><RenameUserButton c={c} target={m} /></div>
               </div>
             ))}
           </div>
-          <div className="hidden md:block overflow-x-auto"><table data-mh-responsive className="w-full" data-testid="vn-team-members"><thead><tr><Th>Họ tên</Th><Th>Email</Th><Th>Vai trò</Th><Th>Thông tin thanh toán</Th><Th></Th></tr></thead><tbody>
-            {members.map((m) => <tr key={uidOf(m)}><Td>{m.fullName || m.displayName || '—'}</Td><Td className="text-[12px] text-[var(--mh-text-2)] break-all">{m.email}</Td><Td>{m.role || 'user'}</Td><Td><KycCells k={kycs[uidOf(m)]} canSee={canSeeKyc || uidOf(m) === c.uid} compact /></Td><Td r><RenameUserButton c={c} target={m} /></Td></tr>)}
+          <div className="hidden md:block overflow-x-auto"><table data-mh-responsive className="w-full" data-testid="vn-team-members"><thead><tr><Th>Họ tên</Th><Th>Mã NV</Th><Th>Email</Th><Th>Vai trò</Th><Th>Thông tin thanh toán</Th><Th></Th></tr></thead><tbody>
+            {members.map((m) => <tr key={uidOf(m)}><Td>{m.fullName || m.displayName || '—'}</Td><Td><EmpCodeCell user={m} testId="vn-team-empcode" /></Td><Td className="text-[12px] text-[var(--mh-text-2)] break-all">{m.email}</Td><Td>{m.role || 'user'}</Td><Td><KycCells k={kycs[uidOf(m)]} canSee={canSeeKyc || uidOf(m) === c.uid} compact /></Td><Td r><RenameUserButton c={c} target={m} /></Td></tr>)}
           </tbody></table></div>
           </>
         )}
