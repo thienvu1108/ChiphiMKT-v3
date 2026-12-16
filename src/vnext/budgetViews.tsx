@@ -22,9 +22,11 @@ import { BAN_STATUS_LABEL, effectiveBanStatus, banReasonText } from '../../lib/v
 import { usePayMap } from './payStatus';
 import { useCoreTeamIndex } from './useCoreTeamIndex';
 import { useCoreLines } from './useCoreLines';
-import { CoreBadge, CoreSummary, CORE_ERR_TITLE } from './CoreTeamBits';
+import { CoreBadge, CoreSummary, CoGroupCell, CoGroupBlock, CORE_ERR_TITLE } from './CoreTeamBits';
+import { CoMembersField } from './CoMembersField';
+import { usesCoMemberCodes, type CoMember } from '../../lib/vnext/coMembers';
 import { CORE_FILTER_OPTIONS_NS, coreStatusOf, type CoreFilter } from '../../lib/vnext/coreTeamIndex';
-import { hasValidEmployeeCode } from '../../lib/vnext/employeeCode';
+import { hasValidEmployeeCode, normalizeEmployeeCode } from '../../lib/vnext/employeeCode';
 import { PayGateBanner } from './SupportViews';
 import { useMyKyc } from './KycViews';
 import { accountsOf, defaultAccount, snapOf, snapLabel, maskTail, hasPayInfo } from '../../lib/vnext/kyc';
@@ -111,9 +113,12 @@ export function MyRegistration({ c, period, lines, linesLoaded = true }: { c: VC
   const openEdit = windowOpenFor(c, period, 'nsEdit');
   const [pid, setPid] = useState('');
   const [amt, setAmt] = useState(0);
-  // Người cùng triển khai — bổ sung từ kỳ Tháng 12/2026 (period 'YYYY-MM').
-  const showCoImpl = period >= '2026-12';
+  // Người cùng triển khai — bổ sung từ kỳ Tháng 12/2026 (period 'YYYY-MM'); MC-23: từ kỳ 2027-01 nhập bằng Mã NV (nhóm tối đa 3 người).
+  const useCodes = usesCoMemberCodes(period);
+  const showCoImpl = period >= '2026-12' && !useCodes;
   const [coImpl, setCoImpl] = useState('');
+  const [coMem, setCoMem] = useState<CoMember[]>([]);
+  const [editMem, setEditMem] = useState<Record<string, CoMember[]>>({});
   const [edit, setEdit] = useState<Record<string, number>>({});
   const [editCo, setEditCo] = useState<Record<string, string>>({});
   const [hist, setHist] = useState(false);
@@ -124,6 +129,12 @@ export function MyRegistration({ c, period, lines, linesLoaded = true }: { c: VC
   const sup = useSupport(c, [period], { mine: true });
   const [lineHist, setLineHist] = useState<NsLine | null>(null);
   const coreMine = useCoreTeamIndex(c, true);
+  const myProf = c.profile || c.users.find((u: any) => (u.uid || u.id) === c.uid);
+  const myCode = coreMine.index?.byUid.get(c.uid)?.code || (hasValidEmployeeCode(myProf) ? normalizeEmployeeCode(myProf.employeeCode) : '');
+  const coField = (projectId: string, members: CoMember[], onChange: (m: CoMember[]) => void, testId: string, disabled?: boolean, legacyText?: string) => (
+    <CoMembersField index={coreMine.index} loaded={coreMine.loaded} error={coreMine.error} projectId={projectId} projectName={projectId ? projectName(c, projectId) : ''}
+      ownerCode={myCode} ownerName={c.name} members={members} onChange={onChange} disabled={disabled} testId={testId} legacyText={legacyText} />
+  );
   const myKyc = useMyKyc(c);
   const myPay = myKyc === undefined ? undefined : hasPayInfo(myKyc);
   const payMine = usePayMap(c.db);
@@ -144,14 +155,14 @@ export function MyRegistration({ c, period, lines, linesLoaded = true }: { c: VC
     if (!ck.ok) return toast(ck.reason!, 'err');
     const lk = lockBlock(c.role, 'nsCreate', period); if (lk) return toast(lk, 'err');
     try {
-      await saveNsLine(c, { kind: 'user', period, teamId: homeTeamId, blockId: blockOfTeam(c, homeTeamId), projectId: pid, owner: { uid: c.uid, name: c.name, email: c.email }, payAccount: pick(payId) ? snapOf(pick(payId)!) : null, existing: lines.find((l) => l.kind === 'user' && l.ownerUid === c.uid && l.projectId === pid && l.period === period) || null, amount: amt, ...(showCoImpl ? { coImplementer: coImpl.trim() } : {}) });
-      setPid(''); setAmt(0); setPayId(''); setCoImpl(''); toast('Đã lưu đăng ký');
+      await saveNsLine(c, { kind: 'user', period, teamId: homeTeamId, blockId: blockOfTeam(c, homeTeamId), projectId: pid, owner: { uid: c.uid, name: c.name, email: c.email }, payAccount: pick(payId) ? snapOf(pick(payId)!) : null, existing: lines.find((l) => l.kind === 'user' && l.ownerUid === c.uid && l.projectId === pid && l.period === period) || null, amount: amt, ...(useCodes ? { coMembers: coMem } : showCoImpl ? { coImplementer: coImpl.trim() } : {}) });
+      setPid(''); setAmt(0); setPayId(''); setCoImpl(''); setCoMem([]); toast('Đã lưu đăng ký');
     } catch (e: any) { toast('Không lưu được: ' + (e?.code || e?.message), 'err', () => add()); }
   };
   const save = async (l: NsLine) => {
     if (st(l) === 'approved' && sup[l.id] && !window.confirm('Khoản này đã được duyệt hỗ trợ MKT. Sửa sẽ chuyển sang «Cần duyệt lại» và GĐ Khối / Trợ lý Khối phải duyệt lại. Tiếp tục?')) return;
     const lk = lockBlock(c.role, 'nsEdit', l.period); if (lk) return toast(lk, 'err');
-    try { const pa = pick(editPay[l.id] || l.payAccount?.id); await saveNsLine(c, { kind: 'user', period, teamId: l.teamId, projectId: l.projectId, existing: l, amount: edit[l.id], payAccount: pa ? snapOf(pa) : null, ...(showCoImpl ? { coImplementer: (editCo[l.id] ?? l.coImplementer ?? '').trim() } : {}) }); setEdit((e) => { const n = { ...e }; delete n[l.id]; return n; }); setEditCo((e) => { const n = { ...e }; delete n[l.id]; return n; }); toast('Đã cập nhật');
+    try { const pa = pick(editPay[l.id] || l.payAccount?.id); await saveNsLine(c, { kind: 'user', period, teamId: l.teamId, projectId: l.projectId, existing: l, amount: edit[l.id], payAccount: pa ? snapOf(pa) : null, ...(useCodes ? (l.coMembers || editMem[l.id]?.length ? { coMembers: editMem[l.id] ?? l.coMembers ?? [] } : {}) : showCoImpl ? { coImplementer: (editCo[l.id] ?? l.coImplementer ?? '').trim() } : {}) }); setEdit((e) => { const n = { ...e }; delete n[l.id]; return n; }); setEditCo((e) => { const n = { ...e }; delete n[l.id]; return n; }); setEditMem((e) => { const n = { ...e }; delete n[l.id]; return n; }); toast('Đã cập nhật');
       if (st(l) === 'approved' && sup[l.id]) for (const u of khoiManagers(c, l.blockId)) pushNotif(c, u, { type: 'reapproval', title: `Cần duyệt lại: ${c.name} · ${projectName(c, l.projectId)}`, body: `Đã duyệt ${fmt(sup[l.id]!.amount)} đ → nay ${fmt(edit[l.id] ?? l.amount)} đ`, link: '/quan-ly-khoi', refId: l.id }); }
     catch (e: any) { toast('Không lưu được: ' + (e?.code || e?.message), 'err', () => save(l)); }
   };
@@ -183,6 +194,7 @@ export function MyRegistration({ c, period, lines, linesLoaded = true }: { c: VC
             </Field>
           </div>
         )}
+        {useCodes && <div className="mt-2">{coField(pid, coMem, setCoMem, 'vn-reg-comembers', !open)}</div>}
         <StickyFormBar>
           <Btn primary className="w-full justify-center sm:hidden" onClick={add} disabled={!open}>+ Thêm đăng ký</Btn>
         </StickyFormBar>
@@ -203,13 +215,14 @@ export function MyRegistration({ c, period, lines, linesLoaded = true }: { c: VC
                   <div className="text-[18px] font-bold tabular-nums">{edit[l.id] != null ? <MoneyInput value={edit[l.id]} onChange={(v: number) => setEdit({ ...edit, [l.id]: v })} className="w-full" /> : <>{fmt(l.amount)} đ</>}</div>
                   <div className="text-[11px] text-[var(--mh-text-2,var(--mh-text-2))]" data-testid="vn-line-pay">TK nhận: {edit[l.id] != null ? <PaySelect value={editPay[l.id] || l.payAccount?.id || ''} onChange={(v) => setEditPay({ ...editPay, [l.id]: v })} testId="vn-edit-pay" /> : (l.payAccount ? snapLabel(l.payAccount) : defAcc ? snapLabel(snapOf(defAcc)) + ' (mặc định)' : '—')}</div>
                   {showCoImpl && <div className="text-[11px] text-[var(--mh-text-2)]" data-testid="vn-line-coimpl">Người cùng triển khai: {edit[l.id] != null ? <Input value={editCo[l.id] ?? l.coImplementer ?? ''} onChange={(e: any) => setEditCo({ ...editCo, [l.id]: e.target.value })} placeholder="Họ và tên" className="mt-1 h-8" /> : (l.coImplementer || '—')}</div>}
+                  {useCodes && <div className="text-[11px] text-[var(--mh-text-2)]" data-testid="vn-line-coimpl">{edit[l.id] != null ? coField(l.projectId, editMem[l.id] ?? l.coMembers ?? [], (m) => setEditMem({ ...editMem, [l.id]: m }), 'vn-edit-comembers', false, l.coMembers ? '' : l.coImplementer) : <><div className="mb-0.5">Nhóm phụ trách:</div><CoGroupCell line={l} index={coreMine.index} ownerName={c.name} /></>}</div>}
                   {st(l) === 'need_pay' && <div className="text-[11px] text-[var(--mh-warn,var(--mh-warn))]">Cập nhật thông tin thanh toán để được duyệt</div>}
                   {st(l) === 'reapproval' && <div className="text-[11px] text-[var(--mh-warn,var(--mh-warn))]">Đã duyệt {fmt(sup[l.id]!.amount)} đ · chờ duyệt lại</div>}
                   {(() => { const b = effectiveBanStatus(l, sup[l.id]); return (b === 'pending' || b === 'rejected') ? <div className={`text-[11px] ${b === 'rejected' ? 'text-[var(--mh-err)]' : 'text-[var(--mh-pending)]'}`}>{b === 'pending' ? 'Chờ Ban' : 'Ban từ chối'}</div> : null; })()}
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {pastBlock(c.role, 'ns', l.period) ? <PastTag /> : openEdit && (edit[l.id] != null
                       ? <><Btn small primary onClick={() => save(l)}>Lưu</Btn><Btn small onClick={() => setEdit((e) => { const n = { ...e }; delete n[l.id]; return n; })}>Huỷ</Btn></>
-                      : <><Btn small onClick={() => { setEdit({ ...edit, [l.id]: Number(l.amount) }); setEditCo({ ...editCo, [l.id]: l.coImplementer || '' }); }}>Sửa</Btn><Btn small danger onClick={() => del(l)}>Xoá</Btn></>)}
+                      : <><Btn small onClick={() => { setEdit({ ...edit, [l.id]: Number(l.amount) }); setEditCo({ ...editCo, [l.id]: l.coImplementer || '' }); setEditMem({ ...editMem, [l.id]: l.coMembers || [] }); }}>Sửa</Btn><Btn small danger onClick={() => del(l)}>Xoá</Btn></>)}
                     <Btn small onClick={() => setLineHist(l)}>Lịch sử</Btn>
                   </div>
                 </div>
@@ -222,14 +235,14 @@ export function MyRegistration({ c, period, lines, linesLoaded = true }: { c: VC
               const byOther = last && last.byUid !== c.uid;
               return (
                 <tr key={l.id}>
-                  <Td><div className="font-medium">{projectName(c, l.projectId)}</div><MyCoreInfo c={c} index={coreMine.index} projectId={l.projectId} />{edit[l.id] != null ? <div className="mt-1 max-w-[260px]"><PaySelect value={editPay[l.id] || l.payAccount?.id || ''} onChange={(v) => setEditPay({ ...editPay, [l.id]: v })} testId="vn-edit-pay" /></div> : <div className="text-[11px] text-[var(--mh-text-2)]" data-testid="vn-line-pay">TK nhận: {l.payAccount ? snapLabel(l.payAccount) : defAcc ? snapLabel(snapOf(defAcc)) + ' (mặc định)' : '—'}</div>}{showCoImpl && <div className="text-[11px] text-[var(--mh-text-2)] mt-0.5" data-testid="vn-line-coimpl">Người cùng triển khai: {edit[l.id] != null ? <Input value={editCo[l.id] ?? l.coImplementer ?? ''} onChange={(e: any) => setEditCo({ ...editCo, [l.id]: e.target.value })} placeholder="Họ và tên" className="mt-1 h-8 max-w-[260px]" /> : <b>{l.coImplementer || '—'}</b>}</div>}{byOther && <div className="text-[11px] text-[var(--mh-warn)]">Đã được {last.byName} điều chỉnh{last.reason ? `: ${last.reason}` : ''}</div>}{l.teamId && l.teamId !== c.teamId && <div className="text-[11px] text-[var(--mh-err)]" data-testid="vn-ns-old-team">Đăng ký ở Phòng cũ: {teamName(c, l.teamId)} — không tính vào Ngân sách Phòng hiện tại</div>}</Td>
+                  <Td><div className="font-medium">{projectName(c, l.projectId)}</div><MyCoreInfo c={c} index={coreMine.index} projectId={l.projectId} />{edit[l.id] != null ? <div className="mt-1 max-w-[260px]"><PaySelect value={editPay[l.id] || l.payAccount?.id || ''} onChange={(v) => setEditPay({ ...editPay, [l.id]: v })} testId="vn-edit-pay" /></div> : <div className="text-[11px] text-[var(--mh-text-2)]" data-testid="vn-line-pay">TK nhận: {l.payAccount ? snapLabel(l.payAccount) : defAcc ? snapLabel(snapOf(defAcc)) + ' (mặc định)' : '—'}</div>}{showCoImpl && <div className="text-[11px] text-[var(--mh-text-2)] mt-0.5" data-testid="vn-line-coimpl">Người cùng triển khai: {edit[l.id] != null ? <Input value={editCo[l.id] ?? l.coImplementer ?? ''} onChange={(e: any) => setEditCo({ ...editCo, [l.id]: e.target.value })} placeholder="Họ và tên" className="mt-1 h-8 max-w-[260px]" /> : <b>{l.coImplementer || '—'}</b>}</div>}{useCodes && <div className="text-[11px] text-[var(--mh-text-2)] mt-1 max-w-[420px]" data-testid="vn-line-coimpl">{edit[l.id] != null ? coField(l.projectId, editMem[l.id] ?? l.coMembers ?? [], (m) => setEditMem({ ...editMem, [l.id]: m }), 'vn-edit-comembers', false, l.coMembers ? '' : l.coImplementer) : <><div className="mb-0.5">Nhóm phụ trách:</div><CoGroupCell line={l} index={coreMine.index} ownerName={c.name} /></>}</div>}{byOther && <div className="text-[11px] text-[var(--mh-warn)]">Đã được {last.byName} điều chỉnh{last.reason ? `: ${last.reason}` : ''}</div>}{l.teamId && l.teamId !== c.teamId && <div className="text-[11px] text-[var(--mh-err)]" data-testid="vn-ns-old-team">Đăng ký ở Phòng cũ: {teamName(c, l.teamId)} — không tính vào Ngân sách Phòng hiện tại</div>}</Td>
                   <PctTd c={c} pid={l.projectId} period={period} />
                   <Td r>{edit[l.id] != null ? <MoneyInput value={edit[l.id]} onChange={(v: number) => setEdit({ ...edit, [l.id]: v })} className="w-[120px] sm:w-[160px] ml-auto" /> : <b>{fmt(l.amount)}</b>}</Td>
                   <Td><SupportBadge status={st(l)} />{st(l) === 'need_pay' && <div className="text-[11px] text-[var(--mh-warn)]" data-testid="vn-my-needpay">Cập nhật thông tin thanh toán để được duyệt</div>}{st(l) === 'reapproval' && <div className="text-[11px] text-[var(--mh-warn)]" data-testid="vn-my-reappr">Đã duyệt {fmt(sup[l.id]!.amount)} đ · chờ duyệt lại</div>}{sup[l.id]?.status === 'rejected' && sup[l.id]?.reason && <div className="text-[11px] text-[var(--mh-err)] max-w-[200px]">{sup[l.id]?.reason}</div>}{(() => { const b = effectiveBanStatus(l, sup[l.id]); return (b === 'pending' || b === 'rejected') ? <div className={`text-[11px] max-w-[200px] ${b === 'rejected' ? 'text-[var(--mh-err,var(--mh-err))]' : 'text-[var(--mh-pending,#7C3AED)]'}`} data-testid="vn-my-ban">{b === 'pending' ? 'Chờ Ban' : 'Ban từ chối'}{banReasonText(sup[l.id]) ? ` — ${banReasonText(sup[l.id])}` : ''}</div> : null; })()}</Td>
                   <Td className="text-[12px] text-[var(--mh-text-2)] whitespace-nowrap">{vnTime(l.updatedAt)}</Td>
                   <Td r className="whitespace-nowrap">{pastBlock(c.role, 'ns', l.period) ? <PastTag /> : openEdit && (edit[l.id] != null
                     ? <><Btn small primary onClick={() => save(l)}>Lưu</Btn> <Btn small onClick={() => setEdit((e) => { const n = { ...e }; delete n[l.id]; return n; })}>Huỷ</Btn></>
-                    : <><Btn small onClick={() => { setEdit({ ...edit, [l.id]: Number(l.amount) }); setEditCo({ ...editCo, [l.id]: l.coImplementer || '' }); }}>Sửa</Btn> <Btn small danger onClick={() => del(l)}>Xoá</Btn></>)} <Btn small onClick={() => setLineHist(l)} data-testid="vn-my-line-history">Lịch sử</Btn></Td>
+                    : <><Btn small onClick={() => { setEdit({ ...edit, [l.id]: Number(l.amount) }); setEditCo({ ...editCo, [l.id]: l.coImplementer || '' }); setEditMem({ ...editMem, [l.id]: l.coMembers || [] }); }}>Sửa</Btn> <Btn small danger onClick={() => del(l)}>Xoá</Btn></>)} <Btn small onClick={() => setLineHist(l)} data-testid="vn-my-line-history">Lịch sử</Btn></Td>
                 </tr>
               );
             })}
@@ -271,7 +284,7 @@ export function ProjectOverview({ c, rows, period, showGdk, showTeams, title = '
 export function TeamBudget({ c, teamId, period, lines: linesAll, linesLoaded = true, readOnly, noCoreFilter }: { c: VCtx; teamId: string; period: string; lines: NsLine[]; linesLoaded?: boolean; readOnly?: boolean; noCoreFilter?: boolean }) {
   const { toast, node } = useToast();
   // MC-22: ô lọc Core team (GĐKD dùng được ở màn Phòng của mình). `lines` = dòng sau lọc; `linesAll` = đầy đủ (cho kiểm tra trùng khi thêm).
-  const cl = useCoreLines<NsLine>(c, 'phong', linesAll, !!noCoreFilter);
+  const cl = useCoreLines<NsLine>(c, 'phong', linesAll, !!noCoreFilter, usesCoMemberCodes(period));
   const lines = cl.lines as NsLine[];
   useLocks(c.db);
   const open = windowOpenFor(c, period);
@@ -372,7 +385,7 @@ export function TeamBudget({ c, teamId, period, lines: linesAll, linesLoaded = t
                   {expanded[r.projectId] && ul.map((l) => {
                     const last = (l.history || []).slice(-1)[0];
                     return (
-                      <tr key={l.id}><Td className="pl-8">{l.ownerName || userName(c, l.ownerUid)}{convTag(l)}{cl.on && <CoreBadge s={cl.statusOf(l.ownerUid, l.projectId)} testId="vn-teambudget-core-badge" />}{isSa && isSaCreated(l) && <span className="ml-1 rounded bg-[#FEF3C7] px-1 text-[10px] text-[#92400E]" data-testid="vn-sa-ns-tag">SA tạo</span>}{last?.reason && <div className="text-[11px] text-[var(--mh-warn)]">Sửa bởi {last.byName}: {last.reason}</div>}</Td><PctTd c={c} pid={l.projectId} period={period} /><Td data-testid="vn-team-line-st"><SupportBadge status={stOf(l)} />{supT[l.id]?.status === 'rejected' && supT[l.id]?.reason && <div className="text-[11px] text-[var(--mh-err)] max-w-[200px]">{supT[l.id]?.reason}</div>}{(() => { const b = effectiveBanStatus(l, supT[l.id]); return (b === 'pending' || b === 'rejected') ? <div className={`text-[11px] max-w-[200px] ${b === 'rejected' ? 'text-[var(--mh-err,var(--mh-err))]' : 'text-[var(--mh-pending,#7C3AED)]'}`} data-testid="vn-team-ban">{b === 'pending' ? 'Chờ Ban' : 'Ban từ chối'}{banReasonText(supT[l.id]) ? ` — ${banReasonText(supT[l.id])}` : ''}</div> : null; })()}</Td><Td r>{fmt(l.amount)}</Td><Td /><Td r className="whitespace-nowrap">{isSa ? <>
+                      <tr key={l.id}><Td className="pl-8">{l.ownerName || userName(c, l.ownerUid)}{convTag(l)}{cl.on && <CoreBadge s={cl.lineStatusOf(l)} testId="vn-teambudget-core-badge" />}<CoGroupBlock line={l} index={cl.core.index} ownerName={l.ownerName || userName(c, l.ownerUid)} testId="vn-teambudget-co-group" />{isSa && isSaCreated(l) && <span className="ml-1 rounded bg-[#FEF3C7] px-1 text-[10px] text-[#92400E]" data-testid="vn-sa-ns-tag">SA tạo</span>}{last?.reason && <div className="text-[11px] text-[var(--mh-warn)]">Sửa bởi {last.byName}: {last.reason}</div>}</Td><PctTd c={c} pid={l.projectId} period={period} /><Td data-testid="vn-team-line-st"><SupportBadge status={stOf(l)} />{supT[l.id]?.status === 'rejected' && supT[l.id]?.reason && <div className="text-[11px] text-[var(--mh-err)] max-w-[200px]">{supT[l.id]?.reason}</div>}{(() => { const b = effectiveBanStatus(l, supT[l.id]); return (b === 'pending' || b === 'rejected') ? <div className={`text-[11px] max-w-[200px] ${b === 'rejected' ? 'text-[var(--mh-err,var(--mh-err))]' : 'text-[var(--mh-pending,#7C3AED)]'}`} data-testid="vn-team-ban">{b === 'pending' ? 'Chờ Ban' : 'Ban từ chối'}{banReasonText(supT[l.id]) ? ` — ${banReasonText(supT[l.id])}` : ''}</div> : null; })()}</Td><Td r>{fmt(l.amount)}</Td><Td /><Td r className="whitespace-nowrap">{isSa ? <>
                         <Btn small onClick={() => setSaEdit(l)} disabled={isNsLinePaid(l, supT[l.id])} title={isNsLinePaid(l, supT[l.id]) ? 'Đã chi tiền — không sửa được' : undefined} data-testid="vn-sa-ns-edit">Sửa</Btn>{' '}
                         <Btn small danger onClick={() => setSaDel(l)} disabled={isNsLinePaid(l, supT[l.id])} title={isNsLinePaid(l, supT[l.id]) ? 'Đã chi tiền — không xoá được' : undefined} data-testid="vn-sa-ns-delete">Xoá</Btn>
                       </> : canEditUsers && <Btn small onClick={() => setEditing({ line: l, amount: Number(l.amount), reason: '' })}>Sửa</Btn>}</Td></tr>
@@ -423,7 +436,7 @@ export function TeamBudget({ c, teamId, period, lines: linesAll, linesLoaded = t
 export function KhoiBudget({ c, blockIds, period, lines: linesAll, linesLoaded = true, defaultAll = false }: { c: VCtx; blockIds: string[]; period: string; lines: NsLine[]; linesLoaded?: boolean; defaultAll?: boolean }) {
   const { toast, node } = useToast();
   // MC-22: ô lọc Core team — mọi con số của màn (KPI, Phòng, Dự án) tính trên dòng sau lọc.
-  const cl = useCoreLines<NsLine>(c, 'khoi', linesAll);
+  const cl = useCoreLines<NsLine>(c, 'khoi', linesAll, false, usesCoMemberCodes(period));
   const lines = cl.lines as NsLine[];
   const showAllOpt = defaultAll || (isAdm(c) && blockIds.length > 1);
   const [blockId, setBlockId] = useState(showAllOpt ? '' : (blockIds[0] || ''));
@@ -524,7 +537,7 @@ export function KhoiBudget({ c, blockIds, period, lines: linesAll, linesLoaded =
         <div className="px-4 py-3 flex items-center gap-2 border-b border-[var(--mh-border)]"><div className="font-semibold text-[14px] flex-1">NS GĐ Khối{allMode ? ' · mọi Khối' : ''}</div>{canSupp && <Btn small primary onClick={() => setSupp({ projectId: '', amount: 0 })}>+ Bổ sung GĐK (Admin)</Btn>}</div>
         {(() => { const g = blockLines.filter((l) => (l.kind === 'gdk' || l.kind === 'khoi') && !l.deleted && Number(l.amount) > 0); return !g.length ? <Empty>Chưa có</Empty> : (
           <div className="overflow-x-auto" data-testid="vn-gdk-supp-table"><table data-mh-responsive className="w-full"><thead><tr>{allMode && <Th>Khối</Th>}<Th>Dự án</Th><PctTh /><Th r>Số tiền</Th><Th>Cập nhật</Th><Th></Th></tr></thead><tbody>
-            {g.map((l) => <tr key={l.id}>{allMode && <Td className="text-[12px] text-[var(--mh-text-2)]">{blockName(c, l.blockId)}</Td>}<Td>{projectName(c, l.projectId)}<div className="text-[11px] text-[var(--mh-text-3)]">{l.kind === 'khoi' ? `Đăng ký MKT · ${l.ownerName || userName(c, l.ownerUid)}` : 'Bổ sung GĐK (cũ)'}{convTag(l)}</div></Td><PctTd c={c} pid={l.projectId} period={period} /><Td r className="font-semibold">{fmt(l.amount)}</Td><Td className="text-[12px] text-[var(--mh-text-2)]">{vnTime(l.updatedAt)} · {(l.history || []).slice(-1)[0]?.byName}</Td><Td r>{canSupp && l.kind === 'gdk' && <Btn small onClick={() => setSupp({ projectId: l.projectId, amount: Number(l.amount), line: l })}>Sửa</Btn>}</Td></tr>)}
+            {g.map((l) => <tr key={l.id}>{allMode && <Td className="text-[12px] text-[var(--mh-text-2)]">{blockName(c, l.blockId)}</Td>}<Td>{projectName(c, l.projectId)}<div className="text-[11px] text-[var(--mh-text-3)]">{l.kind === 'khoi' ? `Đăng ký MKT · ${l.ownerName || userName(c, l.ownerUid)}` : 'Bổ sung GĐK (cũ)'}{convTag(l)}</div>{l.kind === 'khoi' && <CoGroupBlock line={l} index={cl.core.index} ownerName={l.ownerName || userName(c, l.ownerUid)} testId="vn-khoibudget-co-group" />}</Td><PctTd c={c} pid={l.projectId} period={period} /><Td r className="font-semibold">{fmt(l.amount)}</Td><Td className="text-[12px] text-[var(--mh-text-2)]">{vnTime(l.updatedAt)} · {(l.history || []).slice(-1)[0]?.byName}</Td><Td r>{canSupp && l.kind === 'gdk' && <Btn small onClick={() => setSupp({ projectId: l.projectId, amount: Number(l.amount), line: l })}>Sửa</Btn>}</Td></tr>)}
           </tbody></table></div>); })()}
       </Card>
       <ProjectOverview c={c} rows={sum.rows} period={period} showGdk showTeams />
@@ -552,12 +565,22 @@ export function KhoiRegistration({ c, period, lines, linesLoaded = true, blockId
   const openEdit = windowOpenFor(c, period, 'nsEdit');
   const [pid, setPid] = useState('');
   const [amt, setAmt] = useState(0);
-  const showCoImpl = period >= '2026-12';
+  const useCodes = usesCoMemberCodes(period);
+  const showCoImpl = period >= '2026-12' && !useCodes;
   const [coImpl, setCoImpl] = useState('');
+  const [coMem, setCoMem] = useState<CoMember[]>([]);
+  const [editMem, setEditMem] = useState<Record<string, CoMember[]>>({});
   const [editCo, setEditCo] = useState<Record<string, string>>({});
   const [edit, setEdit] = useState<Record<string, number>>({});
   const [hist, setHist] = useState(false);
   const coreMine = useCoreTeamIndex(c, true);
+  const myProf = c.profile || c.users.find((u: any) => (u.uid || u.id) === c.uid);
+  const myCode = coreMine.index?.byUid.get(c.uid)?.code || (hasValidEmployeeCode(myProf) ? normalizeEmployeeCode(myProf.employeeCode) : '');
+  // Người đăng ký của dòng Khối = chính user (dòng kind 'khoi' có ownerUid) ⇒ dùng Mã NV của owner.
+  const coField = (projectId: string, members: CoMember[], onChange: (m: CoMember[]) => void, testId: string, disabled?: boolean, legacyText?: string) => (
+    <CoMembersField index={coreMine.index} loaded={coreMine.loaded} error={coreMine.error} projectId={projectId} projectName={projectId ? projectName(c, projectId) : ''}
+      ownerCode={myCode} ownerName={c.name} members={members} onChange={onChange} disabled={disabled} testId={testId} legacyText={legacyText} />
+  );
   const canReg = canRegisterAsKhoi(c.role) && !!bid && c.myBlockIds.includes(bid);
   const total = mine.reduce((s, l) => s + Number(l.amount || 0), 0);
   const actor = { uid: c.uid, role: c.role, blockIds: c.myBlockIds };
@@ -567,12 +590,12 @@ export function KhoiRegistration({ c, period, lines, linesLoaded = true, blockId
     const ck = checkEdit(actor, { kind: 'khoi', blockId: bid, ownerUid: c.uid }, { windowOpen: open, isNew: true });
     if (!ck.ok) return toast(ck.reason!, 'err');
     try {
-      await saveNsLine(c, { kind: 'khoi', period, blockId: bid, projectId: pid, owner: { uid: c.uid, name: c.name, email: c.email }, existing: lines.find((l) => l.kind === 'khoi' && l.ownerUid === c.uid && l.blockId === bid && l.projectId === pid && l.period === period) || null, amount: amt, ...(showCoImpl ? { coImplementer: coImpl.trim() } : {}) });
-      setPid(''); setAmt(0); setCoImpl(''); toast('Đã lưu đăng ký');
+      await saveNsLine(c, { kind: 'khoi', period, blockId: bid, projectId: pid, owner: { uid: c.uid, name: c.name, email: c.email }, existing: lines.find((l) => l.kind === 'khoi' && l.ownerUid === c.uid && l.blockId === bid && l.projectId === pid && l.period === period) || null, amount: amt, ...(useCodes ? { coMembers: coMem } : showCoImpl ? { coImplementer: coImpl.trim() } : {}) });
+      setPid(''); setAmt(0); setCoImpl(''); setCoMem([]); toast('Đã lưu đăng ký');
     } catch (e: any) { toast('Không lưu được: ' + (e?.code || e?.message), 'err'); }
   };
   const save = async (l: NsLine) => {
-    try { await saveNsLine(c, { kind: 'khoi', period, blockId: l.blockId, projectId: l.projectId, existing: l, amount: edit[l.id], ...(showCoImpl ? { coImplementer: (editCo[l.id] ?? l.coImplementer ?? '').trim() } : {}) }); setEdit((e) => { const n = { ...e }; delete n[l.id]; return n; }); setEditCo((e) => { const n = { ...e }; delete n[l.id]; return n; }); toast('Đã cập nhật'); }
+    try { await saveNsLine(c, { kind: 'khoi', period, blockId: l.blockId, projectId: l.projectId, existing: l, amount: edit[l.id], ...(useCodes ? (l.coMembers || editMem[l.id]?.length ? { coMembers: editMem[l.id] ?? l.coMembers ?? [] } : {}) : showCoImpl ? { coImplementer: (editCo[l.id] ?? l.coImplementer ?? '').trim() } : {}) }); setEdit((e) => { const n = { ...e }; delete n[l.id]; return n; }); setEditCo((e) => { const n = { ...e }; delete n[l.id]; return n; }); setEditMem((e) => { const n = { ...e }; delete n[l.id]; return n; }); toast('Đã cập nhật'); }
     catch (e: any) { toast('Không lưu được: ' + (e?.code || e?.message), 'err'); }
   };
   const del = async (l: NsLine) => {
@@ -602,6 +625,7 @@ export function KhoiRegistration({ c, period, lines, linesLoaded = true, blockId
             </Field>
           </div>
         )}
+        {useCodes && <div className="mt-2">{coField(pid, coMem, setCoMem, 'vn-khoi-reg-comembers', !open)}</div>}
         <div className="text-[11px] text-[var(--mh-text-3)] mt-2">NS này tính vào NS Khối (cột «NS GĐ Khối»). Ai đăng ký MKT đều phải nộp Báo cáo tuần.</div>
       </Card>
       <Card>
@@ -610,13 +634,13 @@ export function KhoiRegistration({ c, period, lines, linesLoaded = true, blockId
           <div className="overflow-x-auto"><table data-mh-responsive className="w-full"><thead><tr><Th>Dự án</Th><PctTh /><Th r>Ngân sách (đ)</Th><Th>Cập nhật</Th><Th></Th></tr></thead><tbody>
             {mine.map((l) => (
               <tr key={l.id}>
-                <Td><div className="font-medium">{projectName(c, l.projectId)}</div><MyCoreInfo c={c} index={coreMine.index} projectId={l.projectId} />{showCoImpl && <div className="text-[11px] text-[var(--mh-text-2)] mt-0.5" data-testid="vn-khoi-line-coimpl">Người cùng triển khai: {edit[l.id] != null ? <Input value={editCo[l.id] ?? l.coImplementer ?? ''} onChange={(e: any) => setEditCo({ ...editCo, [l.id]: e.target.value })} placeholder="Họ và tên" className="mt-1 h-8 max-w-[260px]" /> : <b>{l.coImplementer || '—'}</b>}</div>}</Td>
+                <Td><div className="font-medium">{projectName(c, l.projectId)}</div><MyCoreInfo c={c} index={coreMine.index} projectId={l.projectId} />{showCoImpl && <div className="text-[11px] text-[var(--mh-text-2)] mt-0.5" data-testid="vn-khoi-line-coimpl">Người cùng triển khai: {edit[l.id] != null ? <Input value={editCo[l.id] ?? l.coImplementer ?? ''} onChange={(e: any) => setEditCo({ ...editCo, [l.id]: e.target.value })} placeholder="Họ và tên" className="mt-1 h-8 max-w-[260px]" /> : <b>{l.coImplementer || '—'}</b>}</div>}{useCodes && <div className="text-[11px] text-[var(--mh-text-2)] mt-1 max-w-[420px]" data-testid="vn-khoi-line-coimpl">{edit[l.id] != null ? coField(l.projectId, editMem[l.id] ?? l.coMembers ?? [], (m) => setEditMem({ ...editMem, [l.id]: m }), 'vn-khoi-edit-comembers', false, l.coMembers ? '' : l.coImplementer) : <><div className="mb-0.5">Nhóm phụ trách:</div><CoGroupCell line={l} index={coreMine.index} ownerName={c.name} /></>}</div>}</Td>
                 <PctTd c={c} pid={l.projectId} period={period} />
                 <Td r>{edit[l.id] != null ? <MoneyInput value={edit[l.id]} onChange={(v: number) => setEdit({ ...edit, [l.id]: v })} className="w-[120px] sm:w-[160px] ml-auto" /> : <b>{fmt(l.amount)}</b>}</Td>
                 <Td className="text-[12px] text-[var(--mh-text-2)] whitespace-nowrap">{vnTime(l.updatedAt)}</Td>
                 <Td r className="whitespace-nowrap">{pastBlock(c.role, 'ns', l.period) ? <PastTag /> : openEdit && (edit[l.id] != null
                   ? <><Btn small primary onClick={() => save(l)}>Lưu</Btn> <Btn small onClick={() => setEdit((e) => { const n = { ...e }; delete n[l.id]; return n; })}>Huỷ</Btn></>
-                  : <><Btn small onClick={() => { setEdit({ ...edit, [l.id]: Number(l.amount) }); setEditCo({ ...editCo, [l.id]: l.coImplementer || '' }); }}>Sửa</Btn> <Btn small danger onClick={() => del(l)}>Xoá</Btn></>)}</Td>
+                  : <><Btn small onClick={() => { setEdit({ ...edit, [l.id]: Number(l.amount) }); setEditCo({ ...editCo, [l.id]: l.coImplementer || '' }); setEditMem({ ...editMem, [l.id]: l.coMembers || [] }); }}>Sửa</Btn> <Btn small danger onClick={() => del(l)}>Xoá</Btn></>)}</Td>
               </tr>
             ))}
           </tbody></table></div>

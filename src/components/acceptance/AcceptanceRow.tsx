@@ -13,10 +13,12 @@ import {
   History,
   Loader2
 } from 'lucide-react';
-import { HOA_DON_CHANNEL_FIELDS, getRowComputed, handleCostInputChange, resolveBlockForTeam, formatAcceptanceMonth, resolveAcceptanceProject, parseCurrencyFormula, coImplementerOf } from './acceptanceUtils';
+import { HOA_DON_CHANNEL_FIELDS, getRowComputed, handleCostInputChange, resolveBlockForTeam, formatAcceptanceMonth, resolveAcceptanceProject, parseCurrencyFormula, coImplementerOf, coMembersOf, ntGroupOfRow } from './acceptanceUtils';
 import { resolveEditRaw, resolveLines, debtOf, sumLines, linesToFormula } from '../../lib/amountLines';
 import { AmountLinesEditor, AmountCellButton } from './AmountLinesEditor';
 import { implementerOptions } from '../../../lib/vnext/onboarding';
+import { NtCoMembersCell, NtGroupChips } from './NtCoGroup';
+import type { CoreIndex } from '../../../lib/vnext/coreTeamIndex';
 import { AcceptanceSearchableSelect, SearchableItem } from './AcceptanceSearchableSelect';
 import { ManualAssigneeDialog } from './ManualAssigneeDialog';
 import { NoBudgetBadge } from './NoBudgetBadge';
@@ -73,6 +75,8 @@ interface RowProps {
   newLayout?: boolean;
   /** MC-21: nhãn Core team của Người phụ trách ('' = không hiện). */
   coreKey?: '' | 'core' | 'core-self' | 'outside' | 'unknown';
+  /** MC-23: chỉ mục Core (khi bật lọc Core) — để hiện badge từng người trong nhóm + chip nhóm. */
+  coIndex?: CoreIndex | null;
 }
 
 export const AcceptanceRow: React.FC<RowProps> = React.memo(({
@@ -117,6 +121,7 @@ export const AcceptanceRow: React.FC<RowProps> = React.memo(({
   nsSupport,
   newLayout = false,
   coreKey = '',
+  coIndex = null,
 }) => {
   const [manualOpen, setManualOpen] = useState<'' | 'view' | 'edit'>('');
   // Local edit state to ensure typing inside edit row is 100% instant and doesn't re-render parent/other rows
@@ -444,7 +449,7 @@ export const AcceptanceRow: React.FC<RowProps> = React.memo(({
         {/* Col: NGƯỜI CÙNG TRIỂN KHAI — tự đồng bộ từ Đăng ký MKT */}
         {newLayout && (
         <TableCell className="p-1 min-w-[130px] text-xs text-[var(--mh-text)]" data-testid="nt-coimpl-cell">
-          {(() => { const v = coImplementerOf(localEditState, nsLines, allUsers); return v ? <span className="font-semibold">{v}</span> : <span className="text-[var(--mh-text-3)] italic">—</span>; })()}
+          {(() => { const v = coImplementerOf(localEditState, nsLines, allUsers); const g = ntGroupOfRow(coIndex, localEditState, nsLines, allUsers); return g ? <NtCoMembersCell text={v} group={g.group} coMembers={g.coMembers} /> : v ? <span className="font-semibold">{v}</span> : <span className="text-[var(--mh-text-3)] italic">—</span>; })()}
         </TableCell>
         )}
 
@@ -781,12 +786,13 @@ export const AcceptanceRow: React.FC<RowProps> = React.memo(({
             {coreKey === 'unknown' && <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-slate-50 text-slate-400 border-slate-100 font-semibold" title="Hồ sơ không có tài khoản người phụ trách">Không xác định</Badge>}
           </div>
         )}
+        {coreKey && coreKey !== 'unknown' && <NtGroupChips group={ntGroupOfRow(coIndex, item, nsLines, allUsers)?.group ?? null} />}
       </TableCell>
 
       {/* Col: NGƯỜI CÙNG TRIỂN KHAI — đồng bộ từ Đăng ký MKT (ưu tiên giá trị đã lưu) */}
       {newLayout && (
       <TableCell className="p-1 text-xs text-[var(--mh-text)] min-w-[130px] max-w-[180px]" data-testid="nt-coimpl-cell">
-        {(() => { const v = coImplementerOf(item, nsLines, allUsers); return v ? <span className="font-semibold truncate block" title={v}>{v}</span> : <span className="text-[var(--mh-text-3)] italic">—</span>; })()}
+        {(() => { const v = coImplementerOf(item, nsLines, allUsers); const g = ntGroupOfRow(coIndex, item, nsLines, allUsers); return g ? <NtCoMembersCell text={v} group={g.group} coMembers={g.coMembers} /> : v ? <span className="font-semibold truncate block" title={v}>{v}</span> : <span className="text-[var(--mh-text-3)] italic">—</span>; })()}
       </TableCell>
       )}
 

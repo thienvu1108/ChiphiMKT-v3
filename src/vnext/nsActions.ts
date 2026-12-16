@@ -10,6 +10,7 @@ import { personAccountIds, ntPeriodKey } from '../../lib/vnext/ntBudgetProjects'
 import { buildDeleteAudit, buildSaWriteAudit, buildRestoreAudit, stripUndefined, weeklyRemoval, mergeWeeklyItems, amountBeforeDelete, latestSoftDeleteAudit, type WeeklySnapItem, type NsImpact } from '../../lib/vnext/nsAdmin';
 import type { NsSyncPlan, NsSyncRequest } from '../../lib/vnext/nsSync';
 import { auth } from '../firebase';
+import { usesCoMemberCodes, sanitizeCoMembers, formatCoImplementer, type CoMember } from '../../lib/vnext/coMembers';
 
 type NsSyncResponse = NsSyncPlan & { version: string; replayed?: boolean; notificationFailed?: boolean };
 type ReverseRequest = Pick<NsSyncRequest, 'operationId' | 'reason' | 'notify'> & { reverseOf: string; dryRun: boolean; version?: string };
@@ -38,6 +39,8 @@ export async function saveNsLine(c: VCtx, opts: {
   existing?: NsLine | null; amount: number; reason?: string; notifyOwner?: boolean;
   payAccount?: { id: string; bankName: string; tail: string } | null;
   coImplementer?: string; createdByRole?: string;
+  /** MC-23: nhóm người cùng (kỳ ≥ 2027-01). Có truyền ⇒ ghi coMembers + coImplementer = «Tên (Mã), …». Kỳ cũ bỏ qua. */
+  coMembers?: CoMember[];
 }) {
   if (opts.existing?.successorLineId) throw new Error('Dòng đã chuyển dự án. Hãy đảo giao dịch để khôi phục.');
   { const lk = lockBlock(c.role, opts.existing && !opts.existing.deleted ? 'nsEdit' : 'nsCreate', opts.period); if (lk) throw new Error(lk); }
@@ -55,7 +58,8 @@ export async function saveNsLine(c: VCtx, opts: {
     ...(opts.kind !== 'user' && opts.kind !== 'khoi' ? { actingAs: opts.kind, actingRole: c.role } : {}),
   };
   delete base.id;
-  const next = { ...base, ...(opts.payAccount ? { payAccount: opts.payAccount } : {}), ...(opts.coImplementer !== undefined ? { coImplementer: String(opts.coImplementer || '').trim() } : {}), ...(opts.createdByRole && (!opts.existing || opts.existing.deleted) ? { createdByRole: opts.createdByRole } : {}), amount: opts.amount, deleted: false, history: appendHistory(base, h), updatedAt: now, updatedBy: c.uid };
+  const coGroup = opts.coMembers !== undefined && usesCoMemberCodes(opts.period) ? sanitizeCoMembers(opts.coMembers) : null;
+  const next = { ...base, ...(opts.payAccount ? { payAccount: opts.payAccount } : {}), ...(coGroup ? { coMembers: coGroup, coImplementer: formatCoImplementer(coGroup) } : opts.coImplementer !== undefined ? { coImplementer: String(opts.coImplementer || '').trim() } : {}), ...(opts.createdByRole && (!opts.existing || opts.existing.deleted) ? { createdByRole: opts.createdByRole } : {}), amount: opts.amount, deleted: false, history: appendHistory(base, h), updatedAt: now, updatedBy: c.uid };
   await setDoc(doc(c.db, NS_COLLECTION, id), next);
   if (opts.kind === 'user' || opts.kind === 'khoi') await writeLineHist(c, { id, ...next } as NsLine, opts.existing ? 'update' : 'create', diffLine(opts.existing || null, next), opts.reason);
   // NS tự duyệt (Khối / GĐK-kiêm) → xếp hàng Ban ngay khi tạo

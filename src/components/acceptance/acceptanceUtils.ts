@@ -3,6 +3,8 @@ import { normalizeMonth } from '../../../lib/vnext/ntReport';
 import { personAccountIds, ntUsesBudgetProjects } from '../../../lib/vnext/ntBudgetProjects';
 import { parseCurrencyFormula } from '../../../lib/vnext/currencyFormula';
 import { HOA_DON_CHANNEL_FIELDS, hasInvoiceChannels, invoiceChannels, invoiceTotal } from '../../../lib/vnext/ntInvoice';
+import { ntCoreStatusOf, type CoreIndex, type CoreStatus } from '../../../lib/vnext/coreTeamIndex';
+import { lineCoreStatus, lineGroup, usesCoMemberCodes, sanitizeCoMembers, type CoMember, type GroupCore } from '../../../lib/vnext/coMembers';
 
 export { parseCurrencyFormula, HOA_DON_CHANNEL_FIELDS };
 
@@ -36,6 +38,36 @@ export const coImplementerOf = (row: any, nsLines: any[] = [], users: Parameters
   const matches = nsLinesOfRow(row, nsLines, users);
   if (!matches) return stored;
   return matches.length === 1 ? String(matches[0].coImplementer || '') : stored;
+};
+
+/** MC-23: nhóm người cùng (mã NV) của bản ghi Nghiệm thu — cùng cách coImplementerOf: 1 dòng NS khớp ⇒ lấy từ dòng; còn lại dùng snapshot đã lưu trên bản ghi. */
+export const coMembersOf = (row: any, nsLines: any[] = [], users: Parameters<typeof personAccountIds>[0][] = []): CoMember[] => {
+  if (!row || row.implementerManual || row.ntNoBudget === true) return [];
+  const stored = sanitizeCoMembers(row.coMembers);
+  const matches = nsLinesOfRow(row, nsLines, users);
+  if (!matches) return stored;
+  return matches.length === 1 ? sanitizeCoMembers(matches[0].coMembers) : stored;
+};
+
+/** MC-23: Core team của bản ghi Nghiệm thu. Kỳ ≥ 2027-01 có nhóm ⇒ theo nhóm; còn lại như MC-21 (theo Người phụ trách). Hồ sơ nhập tay ⇒ «Không xác định». */
+export const ntCoreOfRow = (index: CoreIndex | null | undefined, row: any, nsLines: any[] = [], users: Parameters<typeof personAccountIds>[0][] = []): CoreStatus => {
+  const base = ntCoreStatusOf(index, row);
+  if (base.status === 'unknown' || !index) return base;
+  const m = normalizeMonth(row.supplementFor || row.ntMonth || row.month);
+  if (!usesCoMemberCodes(m)) return base;
+  const coMembers = coMembersOf(row, nsLines, users);
+  if (!coMembers.length) return base;
+  return lineCoreStatus(index, { period: m, ownerUid: row.implementerUid, projectId: row.projectId, coMembers });
+};
+
+/** MC-23: nhóm (để hiện badge từng người / chip hỗn hợp) — null khi không có nhóm. */
+export const ntGroupOfRow = (index: CoreIndex | null | undefined, row: any, nsLines: any[] = [], users: Parameters<typeof personAccountIds>[0][] = []): { group: GroupCore; coMembers: CoMember[] } | null => {
+  if (!index || !row || row.implementerManual || !row.implementerUid) return null;
+  const m = normalizeMonth(row.supplementFor || row.ntMonth || row.month);
+  if (!usesCoMemberCodes(m)) return null;
+  const coMembers = coMembersOf(row, nsLines, users);
+  const group = coMembers.length ? lineGroup(index, { period: m, ownerUid: row.implementerUid, projectId: row.projectId, ownerName: row.implementerName, coMembers }) : null;
+  return group ? { group, coMembers } : null;
 };
 
 export const handleCostInputChange = (value: string, updateFn: (val: string) => void) => {

@@ -88,6 +88,8 @@ import {
   preVatOf,
   ntTotals,
   coImplementerOf,
+  coMembersOf,
+  ntCoreOfRow,
 } from './acceptance/acceptanceUtils';
 import { exportFileName, blockCodeOf, teamCodeOf } from '../../lib/vnext/exportName';
 import { getPeriodOf } from '../../lib/vnext/period';
@@ -99,7 +101,7 @@ import { canExportNtKyc, EMPTY_KYC_CELLS, kycCellsFor, withKycCols, prepareKycEx
 import { KYC_COLLECTION } from '../../lib/vnext/kyc';
 import { showNtImageUpload, showNtInvoiceUpload } from '../lib/ntUploadGate';
 import { useCoreTeamIndex } from '../vnext/useCoreTeamIndex';
-import { ntCoreStatusOf, matchesCoreFilter, summarizeCore, coreLabel, coreFilterName, CORE_FILTER_OPTIONS_NT, type CoreFilter } from '../../lib/vnext/coreTeamIndex';
+import { matchesCoreFilter, summarizeCore, coreLabel, coreFilterName, CORE_FILTER_OPTIONS_NT, type CoreFilter } from '../../lib/vnext/coreTeamIndex';
 
 export const AcceptanceManager = React.memo(({ 
   isAdmin, isSuperAdmin, isMod, isAccountant, user, userProfile,
@@ -693,7 +695,7 @@ export const AcceptanceManager = React.memo(({
       }
 
       // Core team (MC-21)
-      if (activeCoreFilter && !matchesCoreFilter(ntCoreStatusOf(coreIndex, a), activeCoreFilter)) return false;
+      if (activeCoreFilter && !matchesCoreFilter(ntCoreOfRow(coreIndex, a, nsLines, allUsers), activeCoreFilter)) return false;
 
       // Search term
       if (query) {
@@ -820,6 +822,7 @@ export const AcceptanceManager = React.memo(({
     const costBreakdowns = buildCostBreakdownsOfRecord(draftRow);
     // Người cùng triển khai — đồng bộ từ Đăng ký MKT theo Người phụ trách + Dự án + kỳ.
     const coImpl = coImplementerOf(draftRow, nsLines, allUsers);
+    const coMem = coMembersOf(draftRow, nsLines, allUsers);
     const tm = (teamLookup.findTeam
       ? (teamLookup.findTeam(draftRow.teamId) || teamLookup.findTeam(draftRow.teamCode) || teamLookup.findTeam(draftRow.teamName))
       : null) || (teams || []).find((t: any) => 
@@ -854,6 +857,7 @@ export const AcceptanceManager = React.memo(({
         gdkdName: draftRow.gdkdName || tm?.name || '',
         implementerName: draftRow.implementerName || '',
         coImplementer: coImpl,
+        ...(coMem.length ? { coMembers: coMem } : {}),
         implementerUid: draftRow.implementerManual ? '' : (draftRow.implementerUid || ''),
         ntMonth: draftRow.implementerUid && !draftRow.implementerManual ? (normalizeMonth(draftRow.month) || '') : '',
         ntTeamId: khoiMgr ? '' : (tm?.id || draftRow.teamId || ''),
@@ -1050,6 +1054,7 @@ export const AcceptanceManager = React.memo(({
     const pr = resolveAcceptanceProject(updatedState, projects);
     const coImpl = coImplementerOf({ ...updatedState, projectId: pr?.id || updatedState.projectId,
       coImplementer: orig?.coImplementer }, nsLines, allUsers);
+    const coMem = coMembersOf({ ...updatedState, projectId: pr?.id || updatedState.projectId, coMembers: orig?.coMembers }, nsLines, allUsers);
 
     try {
       const oldItem = acceptancesRef.current.find((a: any) => a.id === id);
@@ -1088,6 +1093,7 @@ export const AcceptanceManager = React.memo(({
         gdkdName: updatedState.gdkdName || tm?.name || oldItem?.gdkdName || '',
         implementerName: updatedState.implementerName || oldItem?.implementerName || '',
         coImplementer: coImpl,
+        ...(coMem.length || orig?.coMembers ? { coMembers: coMem } : {}),
         implementerUid: updatedState.implementerManual ? '' : (updatedState.implementerUid || oldItem?.implementerUid || ''),
         ntMonth: updatedState.implementerManual ? (oldItem?.ntMonth || '') : (updatedState.implementerUid || oldItem?.implementerUid) ? (normalizeMonth(updatedState.month) || normalizeMonth(oldItem?.month) || '') : (oldItem?.ntMonth || ''),
         ntTeamId: khoiMgr ? '' : (tm?.id || updatedState.teamId || oldItem?.teamId || ''),
@@ -1507,7 +1513,7 @@ export const AcceptanceManager = React.memo(({
         'GĐKD': a.gdkdName || '',
         'NGƯỜI PHỤ TRÁCH': implementerLabel(a) || '',
         'DỰ ÁN': a.projectName || '',
-        ...(coreIndex ? { 'CORE TEAM': coreLabel(ntCoreStatusOf(coreIndex, a)) } : {}),
+        ...(coreIndex ? { 'CORE TEAM': coreLabel(ntCoreOfRow(coreIndex, a, nsLines, allUsers)) } : {}),
         ...ntMktExcelMoneyCols(comp),
         'SỐ LEAD': comp.cnNopTien,
         'TRẠNG THÁI': a.status || 'Đã nghiệm thu',
@@ -2404,7 +2410,8 @@ export const AcceptanceManager = React.memo(({
                         onAssignImplementer={canEdit ? handleAssignImplementer : undefined}
                         onAssignTeam={canEdit ? handleAssignTeam : undefined}
                         onAssignManual={canManualAssignee ? handleAssignManual : undefined}
-                        coreKey={coreIndex ? (() => { const st = ntCoreStatusOf(coreIndex, item); return st.status === 'core' && st.selfDeclared ? 'core-self' : st.status; })() : ''}
+                        coreKey={coreIndex ? (() => { const st = ntCoreOfRow(coreIndex, item, nsLines, allUsers); return st.status === 'core' && st.selfDeclared ? 'core-self' : st.status; })() : ''}
+                        coIndex={coreIndex}
                       />
                     );
                   })
