@@ -198,7 +198,7 @@ describe('API đồng bộ số tiền NS', () => {
     put(supportPath, { status: 'approved', amount: 10, decidedAt: '2026-11-09', history: [{ status: 'approved' }] });
     put(weeklyPath, { items: [{ projectId: 'P', leads: 7, nsAtSubmit: 10, cumCost: 4 }, { projectId: 'Z', leads: 9 }] });
     const original = mock.docs.get(linePath)!.data;
-    put(linePath, { ...original, coImplementer: 'Cùng triển khai', payAccount: { id: 'pay', bankName: 'Bank', tail: '90' } });
+    put(linePath, { ...original, coImplementer: 'Cùng triển khai', coMembers: [{ code: 'MH0001', name: 'Người Mẫu 01', hasAccount: true }], payAccount: { id: 'pay', bankName: 'Bank', tail: '90' } });
   }
   const commitMove = async () => {
     const preview = await call('preview', move);
@@ -232,7 +232,7 @@ describe('API đồng bộ số tiền NS', () => {
     expect(committed).toMatchObject({ status: 200, data: { movedNtCount: 1, keptNtCount: 1 } });
     expect(mock.docs.get(`nsSyncOps/${operationId}`)?.version).not.toBe(mock.docs.get(targetPath)?.version);
     expect(mock.docs.get(linePath)?.data).toMatchObject({ deleted: true, amount: 0, successorLineId: targetId });
-    expect(mock.docs.get(targetPath)?.data).toMatchObject({ deleted: false, amount: 99, predecessorLineId: lineId, coImplementer: 'Cùng triển khai', payAccount: { id: 'pay' } });
+    expect(mock.docs.get(targetPath)?.data).toMatchObject({ deleted: false, amount: 99, predecessorLineId: lineId, coImplementer: 'Cùng triển khai', coMembers: [{ code: 'MH0001', name: 'Người Mẫu 01', hasAccount: true }], payAccount: { id: 'pay' } });
     expect(mock.docs.has(`nsSupport/${targetId}`)).toBe(false);
     expect(mock.docs.get(supportPath)?.data).toMatchObject({ status: 'approved', amount: 10, decidedAt: '2026-11-09', currentAmount: 0, currentDeleted: true, currentProjectId: 'P', currentRevision: operationId });
     expect(mock.docs.get('acceptances/a')?.data).toMatchObject({ projectId: 'Q', projectName: 'Dự án Q', projectCode: 'Q2', nsLineId: targetId });

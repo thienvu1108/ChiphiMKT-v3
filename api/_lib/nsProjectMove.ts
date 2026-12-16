@@ -127,12 +127,12 @@ export async function moveNsProject(c: Context, line: NsLine, edit: NsAmountEdit
   const historyActor = { at, byUid: actor.uid, byName: actor.name, byRole: actor.role, reason: options.reason };
   const sourceData = { ...plain(c.source), amount: 0, deleted: true, successorLineId: newLineId, successorOperationId: options.operationId,
     updatedAt: at, updatedBy: actor.uid, history: appendHistory(line, { ...historyActor, action: 'delete', from: line.amount, to: 0 }) };
-  const { kind, period, teamId, blockId, ownerUid, ownerName, ownerEmail, payAccount, coImplementer } = line;
+  const { kind, period, teamId, blockId, ownerUid, ownerName, ownerEmail, payAccount, coImplementer, coMembers } = line as any;
   const targetData = {
     kind, period, teamId, ownerUid, projectId, amount: edit.amount, deleted: false, predecessorLineId: line.id,
     ...(blockId !== undefined ? { blockId } : {}), ...(ownerName !== undefined ? { ownerName } : {}),
     ...(ownerEmail !== undefined ? { ownerEmail } : {}), ...(payAccount !== undefined ? { payAccount } : {}),
-    ...(coImplementer !== undefined ? { coImplementer } : {}), createdByRole: actor.role,
+    ...(coImplementer !== undefined ? { coImplementer } : {}), ...(coMembers !== undefined ? { coMembers } : {}), createdByRole: actor.role,
     createdAt: at, createdBy: actor.uid, updatedAt: at, updatedBy: actor.uid,
     history: [{ ...historyActor, action: 'create', from: 0, to: edit.amount }],
   };
