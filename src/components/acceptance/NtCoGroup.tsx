@@ -31,3 +31,33 @@ export function NtGroupChips({ group }: { group: GroupCore | null }) {
     </div>
   );
 }
+
+/** Badge Core của Người phụ trách (dùng chung thẻ mobile; bảng desktop dựng riêng trong AcceptanceRow). */
+export function NtOwnerCoreBadge({ coreKey }: { coreKey: '' | 'core' | 'core-self' | 'outside' | 'unknown' }) {
+  if (!coreKey) return null;
+  return (
+    <span className="inline-flex items-center gap-1" data-testid="nt-core-badge" data-core={coreKey === 'core-self' ? 'core' : coreKey}>
+      {(coreKey === 'core' || coreKey === 'core-self') && <Badge variant="outline" className={`${B} bg-emerald-50 text-emerald-700 border-emerald-200`}>Core team</Badge>}
+      {coreKey === 'core-self' && <span className="text-[10px] font-semibold px-1.5 rounded-full bg-amber-50 text-amber-700" title="Mã NV tự khai, chưa xác minh">tự khai</span>}
+      {coreKey === 'outside' && <Badge variant="outline" className={`${B} bg-slate-100 text-slate-600 border-slate-200`}>Ngoài Core team</Badge>}
+      {coreKey === 'unknown' && <Badge variant="outline" className="text-[10px] px-1.5 py-0 bg-slate-50 text-slate-400 border-slate-100 font-semibold">Không xác định</Badge>}
+    </span>
+  );
+}
+
+/** Thẻ mobile: badge Core + chip nhóm cạnh «Người phụ trách», và dòng «Người cùng triển khai» (từng người + badge, hoặc chữ cũ). */
+export function NtCardCoInfo({ coreKey, group, coMembers, text }: { coreKey: '' | 'core' | 'core-self' | 'outside' | 'unknown'; group: GroupCore | null; coMembers: CoMember[]; text: string }) {
+  const hasGroup = !!group && coMembers.length > 0;
+  if (!coreKey && !hasGroup && !text) return null;
+  return (
+    <div className="mt-1 space-y-1 text-[12px] text-[var(--mh-text-2)]" data-testid="nt-card-co-info">
+      {coreKey && <div className="flex flex-wrap items-center gap-1"><NtOwnerCoreBadge coreKey={coreKey} />{coreKey !== 'unknown' && <NtGroupChips group={group} />}</div>}
+      {(hasGroup || text) && (
+        <div className="flex flex-wrap items-start gap-x-1">
+          <span className="shrink-0">Người cùng triển khai:</span>
+          <div className="min-w-0 flex-1"><NtCoMembersCell text={text} group={group} coMembers={coMembers} /></div>
+        </div>
+      )}
+    </div>
+  );
+}

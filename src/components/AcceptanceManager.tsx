@@ -55,6 +55,7 @@ import {
 import { toast } from 'sonner';
 import { assignImplementer, assignManualImplementer, ntAttributionOps, ntDuplicateOf, ntManualOps, ntDeleteOps, ntKeyOf, releaseOrphanNtKey } from '../vnext/ntAssign';
 import { NoBudgetBadge } from './acceptance/NoBudgetBadge';
+import { NtCardCoInfo } from './acceptance/NtCoGroup';
 import { rowNoBudget, rowSupplementFor, noBudgetAvailable, noBudgetPatch, validateNoBudgetReason, noBudgetManualDuplicate, isNoBudgetRecord, noBudgetReasonText, noBudgetSameKy, suppTargetOk, NT_NOBUDGET_BADGE } from '../../lib/vnext/ntNoBudget';
 import { NT_MANUAL_FEATURE, ntManualAllowed, isManualImplementer, implementerLabel, manualAttributionPatch } from '../../lib/vnext/ntManual';
 import { vnCan } from '../vnext/ctx';
@@ -90,6 +91,7 @@ import {
   coImplementerOf,
   coMembersOf,
   ntCoreOfRow,
+  ntGroupOfRow,
 } from './acceptance/acceptanceUtils';
 import { exportFileName, blockCodeOf, teamCodeOf } from '../../lib/vnext/exportName';
 import { getPeriodOf } from '../../lib/vnext/period';
@@ -2244,6 +2246,11 @@ export const AcceptanceManager = React.memo(({
                       <div className="mt-2 text-[12px] text-[var(--mh-text-2)] truncate" data-testid="vn-acc-card-implementer">
                         Người phụ trách: <span className="font-semibold text-[var(--mh-text)]">{implementerLabel(item) || 'Chưa gán'}</span>
                       </div>
+                      {(() => {
+                        const coreKey = coreIndex ? (() => { const st = ntCoreOfRow(coreIndex, item, nsLines, allUsers); return st.status === 'core' && st.selfDeclared ? 'core-self' : st.status; })() : '';
+                        const g = ntGroupOfRow(coreIndex, item, nsLines, allUsers);
+                        return <NtCardCoInfo coreKey={coreKey as any} group={g?.group ?? null} coMembers={g?.coMembers ?? []} text={coImplementerOf(item, nsLines, allUsers)} />;
+                      })()}
                       {showNtUpload && (
                         <button
                           type="button"
