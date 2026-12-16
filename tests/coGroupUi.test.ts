@@ -12,7 +12,7 @@ const html = (el: any) => renderToStaticMarkup(el);
 describe('CoGroupCell', () => {
   it('nhóm hỗn hợp: từng người + badge + chip', () => {
     const h = html(React.createElement(CoGroupCell, { line: line(), index: idx, ownerName: 'Chủ Mẫu 09' }));
-    expect(h).toContain('Người Mẫu 01 · MH0001'); expect(h).toContain('Core team'); expect(h).toContain('Ngoài Core team');
+    expect(h.replace(/<[^>]+>/g, '')).toContain('Người Mẫu 01 · MH0001'); expect(h).toContain('whitespace-nowrap" data-testid="vn-co-group-code">MH0001'); expect(h).toContain('Core team'); expect(h).toContain('Ngoài Core team');
     expect(h).toContain('Nhóm hỗn hợp'); expect(h).toContain('Core nhờ người cùng');
   });
   it('chỉ chữ cũ kỳ 2027-01 ⇒ chip «cũ»; kỳ 2026-12 không chip', () => {

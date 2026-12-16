@@ -440,7 +440,7 @@ export function BanNsApprovePanel({
                               <tbody>
                                 {sub.map((r) => (
                                   <tr key={r.line.id} className="border-t border-[var(--mh-border)]" data-testid="vn-ban-approve-row" data-line={r.line.id} data-ban={r.ban}>
-                                    <td data-label="Người ĐK" className="p-2 pl-10 font-medium">{r.line.ownerName || userName(c, r.line.ownerUid)}{r.line.kind === 'khoi' ? <span className="ml-1 text-[10px] text-[var(--mh-text-2)]">NS Khối</span> : null}{coreSt.index && <><CoreBadge s={coreOf(r)} testId="vn-core-badge" /><CoGroupBlock line={r.line} index={coreSt.index} ownerName={r.line.ownerName || userName(c, r.line.ownerUid)} testId="vn-core-group" /></>}</td>
+                                    <td data-label="Người ĐK" className="p-2 pl-10 font-medium whitespace-normal break-words md:min-w-[220px] align-top">{r.line.ownerName || userName(c, r.line.ownerUid)}{r.line.kind === 'khoi' ? <span className="ml-1 text-[10px] text-[var(--mh-text-2)]">NS Khối</span> : null}{coreSt.index && <><CoreBadge s={coreOf(r)} testId="vn-core-badge" /><CoGroupBlock line={r.line} index={coreSt.index} ownerName={r.line.ownerName || userName(c, r.line.ownerUid)} testId="vn-core-group" /></>}</td>
                                     <td data-label="Kỳ" className="p-2 whitespace-nowrap">{periodLabel(r.line.period)}</td>
                                     <td data-label="Số tiền cần duyệt" className="p-2 text-right tabular-nums font-bold text-[var(--mh-text)]">{fmt(r.line.amount)}</td>
                                     <td data-label="Trạng thái Ban" className="p-2 whitespace-nowrap">
@@ -517,7 +517,7 @@ export function BanNsApprovePanel({
                               <tbody>
                                 {p.rows.map((r) => (
                                   <tr key={r.line.id} className="border-t border-[var(--mh-border)]" data-testid="vn-ban-approve-row" data-line={r.line.id} data-ban={r.ban}>
-                                    <td className="p-2 pl-12 font-medium">{r.line.ownerName || userName(c, r.line.ownerUid)}{r.line.kind === 'khoi' ? <span className="ml-1 text-[10px] text-[var(--mh-text-2)]">NS Khối</span> : null}{coreSt.index && <><CoreBadge s={coreOf(r)} testId="vn-core-badge" /><CoGroupBlock line={r.line} index={coreSt.index} ownerName={r.line.ownerName || userName(c, r.line.ownerUid)} testId="vn-core-group" /></>}</td>
+                                    <td className="p-2 pl-12 font-medium whitespace-normal break-words md:min-w-[220px] align-top">{r.line.ownerName || userName(c, r.line.ownerUid)}{r.line.kind === 'khoi' ? <span className="ml-1 text-[10px] text-[var(--mh-text-2)]">NS Khối</span> : null}{coreSt.index && <><CoreBadge s={coreOf(r)} testId="vn-core-badge" /><CoGroupBlock line={r.line} index={coreSt.index} ownerName={r.line.ownerName || userName(c, r.line.ownerUid)} testId="vn-core-group" /></>}</td>
                                     <td className="p-2 whitespace-nowrap">{periodLabel(r.line.period)}</td>
                                     <td className="p-2 text-right tabular-nums font-semibold">{fmt(r.line.amount)}</td>
                                     <td className="p-2 whitespace-nowrap">

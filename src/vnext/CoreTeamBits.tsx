@@ -54,7 +54,7 @@ export function EmpCodeCell({ user, index, testId = 'vn-users-empcode-cell' }: {
 
 /** Chip nhóm hỗn hợp (dùng chung). */
 export const MixedChip = ({ testId = 'vn-co-mixed' }: { testId?: string }) => (
-  <span className="inline-flex text-[10px] font-medium px-1.5 py-px rounded-full bg-[#FEF3E2] text-[#B45309]" title="Nhóm có cả người trong và ngoài Core team của dự án" data-testid={testId}>⚠ Nhóm hỗn hợp Core / ngoài Core</span>
+  <span className="inline-flex max-w-full whitespace-normal text-left text-[10px] leading-snug font-medium px-1.5 py-px rounded-xl bg-[#FEF3E2] text-[#B45309]" title="Nhóm có cả người trong và ngoài Core team của dự án" data-testid={testId}>⚠ Nhóm hỗn hợp Core / ngoài Core</span>
 );
 
 /**
@@ -77,10 +77,10 @@ export function CoGroupCell({ line, index, ownerName, testId = 'vn-co-group', sh
     ...(line.coMembers as any[]).map((m: any, i: number) => ({ code: m.code, name: m.name, owner: false, core: g ? g.members[i + 1].core : null })),
   ];
   return (
-    <div className="space-y-0.5" data-testid={testId} data-mixed={g?.mixed ? '1' : '0'}>
+    <div className="space-y-0.5 whitespace-normal break-words min-w-0" data-testid={testId} data-mixed={g?.mixed ? '1' : '0'}>
       {rows.map((m, i) => (
-        <div key={i} className="flex flex-wrap items-center gap-1 text-[12px]" data-testid={`${testId}-member`}>
-          <span className="break-words">{m.name ? `${m.name}${m.code ? ' · ' + m.code : ''}` : m.code ? `Mã ${m.code}` : '—'}{m.owner ? <span className="text-[10px] text-[var(--mh-text-3)]"> (đăng ký)</span> : null}</span>
+        <div key={i} className="flex flex-wrap items-center gap-1 text-[12px] whitespace-normal break-words min-w-0" data-testid={`${testId}-member`}>
+          <span className="break-words min-w-0">{m.name ? <>{m.name}{m.code ? <> · <span className="whitespace-nowrap" data-testid={`${testId}-code`}>{m.code}</span></> : null}</> : m.code ? <>Mã <span className="whitespace-nowrap">{m.code}</span></> : '—'}{m.owner ? <span className="text-[10px] text-[var(--mh-text-3)]"> (đăng ký)</span> : null}</span>
           {g && m.core === true && <Badge c="ok">Core team</Badge>}
           {g && m.core === false && <Badge c="mute">Ngoài Core team</Badge>}
         </div>
@@ -97,5 +97,5 @@ export const hasGroupInfo = (line: any): boolean => !!line && String(line.period
 /** Khối «Nhóm phụ trách» gọn (nhãn + CoGroupCell); null khi không có thông tin. */
 export function CoGroupBlock({ line, index, ownerName, testId }: { line: any; index: CoreIndex | null | undefined; ownerName?: string; testId?: string }) {
   if (!hasGroupInfo(line)) return null;
-  return <div className="mt-1"><div className="text-[10px] text-[var(--mh-text-3)]">Nhóm phụ trách</div><CoGroupCell line={line} index={index} ownerName={ownerName} testId={testId} /></div>;
+  return <div className="mt-1 whitespace-normal break-words min-w-0"><div className="text-[10px] text-[var(--mh-text-3)]">Nhóm phụ trách</div><CoGroupCell line={line} index={index} ownerName={ownerName} testId={testId} /></div>;
 }
