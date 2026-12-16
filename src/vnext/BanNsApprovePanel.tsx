@@ -12,8 +12,9 @@ import { periodLabel, VNEXT_PERIOD_CUTOVER } from '../../lib/vnext/period';
 import { type VCtx, projectName, blockName, userName } from './ctx';
 import { Card, Btn, fmt, useToast } from './ui';
 import { useCoreTeamIndex } from './useCoreTeamIndex';
-import { CoreBadge, CoreSummary, CORE_ERR_TITLE } from './CoreTeamBits';
-import { coreStatusOf, matchesCoreFilter, summarizeCore, CORE_FILTER_OPTIONS_NS, type CoreFilter } from '../../lib/vnext/coreTeamIndex';
+import { CoreBadge, CoreSummary, CoGroupBlock, CORE_ERR_TITLE } from './CoreTeamBits';
+import { lineCoreStatus } from '../../lib/vnext/coMembers';
+import { matchesCoreFilter, summarizeCore, CORE_FILTER_OPTIONS_NS, type CoreFilter } from '../../lib/vnext/coreTeamIndex';
 import { deputyBlocked, approverLog, type BanApproverRole } from '../lib/banApprover';
 import { groupByProject, matchesBlock, bulkSummary, projectBulkTargets, needsBulkConfirm, validBanReason } from '../lib/banNsFilters';
 
@@ -135,14 +136,14 @@ export function BanNsApprovePanel({
   // MC-21: bộ lọc Core team (panel chỉ hiện cho Ban/Admin → luôn bật). Các chip đếm trạng thái giữ số KHÔNG lọc Core.
   const [coreFilter, setCoreFilter] = useState<CoreFilter>('');
   const coreSt = useCoreTeamIndex(c, true);
-  const coreOf = (r: Row) => coreStatusOf(coreSt.index, r.line.ownerUid, r.line.projectId);
+  const coreOf = (r: Row) => lineCoreStatus(coreSt.index, r.line);
   const coreF: CoreFilter = coreSt.index ? coreFilter : '';
   const rows = useMemo(() => {
     const base: Row[] = banFilter === 'all' ? allRows
       : banFilter === 'todo' ? allRows.filter((r) => r.ban === 'pending')
       : banFilter === 'approved' ? allRows.filter(countedAsApproved)
       : allRows.filter((r) => r.ban === banFilter);
-    return coreF ? base.filter((r) => matchesCoreFilter(coreStatusOf(coreSt.index, r.line.ownerUid, r.line.projectId), coreF)) : base;
+    return coreF ? base.filter((r) => matchesCoreFilter(lineCoreStatus(coreSt.index, r.line), coreF)) : base;
   }, [allRows, banFilter, coreF, coreSt.index]);
 
   const groups: KhoiGroup[] = useMemo(() => {
@@ -439,7 +440,7 @@ export function BanNsApprovePanel({
                               <tbody>
                                 {sub.map((r) => (
                                   <tr key={r.line.id} className="border-t border-[var(--mh-border)]" data-testid="vn-ban-approve-row" data-line={r.line.id} data-ban={r.ban}>
-                                    <td data-label="Người ĐK" className="p-2 pl-10 font-medium">{r.line.ownerName || userName(c, r.line.ownerUid)}{r.line.kind === 'khoi' ? <span className="ml-1 text-[10px] text-[var(--mh-text-2)]">NS Khối</span> : null}{coreSt.index && <CoreBadge s={coreOf(r)} testId="vn-core-badge" />}</td>
+                                    <td data-label="Người ĐK" className="p-2 pl-10 font-medium whitespace-normal break-words md:min-w-[220px] align-top">{r.line.ownerName || userName(c, r.line.ownerUid)}{r.line.kind === 'khoi' ? <span className="ml-1 text-[10px] text-[var(--mh-text-2)]">NS Khối</span> : null}{coreSt.index && <><CoreBadge s={coreOf(r)} testId="vn-core-badge" /><CoGroupBlock line={r.line} index={coreSt.index} ownerName={r.line.ownerName || userName(c, r.line.ownerUid)} testId="vn-core-group" /></>}</td>
                                     <td data-label="Kỳ" className="p-2 whitespace-nowrap">{periodLabel(r.line.period)}</td>
                                     <td data-label="Số tiền cần duyệt" className="p-2 text-right tabular-nums font-bold text-[var(--mh-text)]">{fmt(r.line.amount)}</td>
                                     <td data-label="Trạng thái Ban" className="p-2 whitespace-nowrap">
@@ -516,7 +517,7 @@ export function BanNsApprovePanel({
                               <tbody>
                                 {p.rows.map((r) => (
                                   <tr key={r.line.id} className="border-t border-[var(--mh-border)]" data-testid="vn-ban-approve-row" data-line={r.line.id} data-ban={r.ban}>
-                                    <td className="p-2 pl-12 font-medium">{r.line.ownerName || userName(c, r.line.ownerUid)}{r.line.kind === 'khoi' ? <span className="ml-1 text-[10px] text-[var(--mh-text-2)]">NS Khối</span> : null}{coreSt.index && <CoreBadge s={coreOf(r)} testId="vn-core-badge" />}</td>
+                                    <td className="p-2 pl-12 font-medium whitespace-normal break-words md:min-w-[220px] align-top">{r.line.ownerName || userName(c, r.line.ownerUid)}{r.line.kind === 'khoi' ? <span className="ml-1 text-[10px] text-[var(--mh-text-2)]">NS Khối</span> : null}{coreSt.index && <><CoreBadge s={coreOf(r)} testId="vn-core-badge" /><CoGroupBlock line={r.line} index={coreSt.index} ownerName={r.line.ownerName || userName(c, r.line.ownerUid)} testId="vn-core-group" /></>}</td>
                                     <td className="p-2 whitespace-nowrap">{periodLabel(r.line.period)}</td>
                                     <td className="p-2 text-right tabular-nums font-semibold">{fmt(r.line.amount)}</td>
                                     <td className="p-2 whitespace-nowrap">

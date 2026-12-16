@@ -32,7 +32,7 @@ export const squashText = (s: unknown) => foldText(s).replace(/[^a-z0-9]/g, '');
 
 // ── B1. Đọc workbook ──────────────────────────────────────────────
 export type ParseWarnings = { missingCode: number; emptyRows: number; errors: string[] };
-export type ParsedWorkbook = { rows: SheetRow[]; retiredCodes: Set<string>; warnings: ParseWarnings };
+export type ParsedWorkbook = { rows: SheetRow[]; retiredCodes: Set<string>; /** MC-23: file có tab «DS ĐÃ NGHỈ VIỆC» đọc được (không có tab ⇒ KHÔNG ghi đè coreTeamMeta/retired) */ hasRetiredTab?: boolean; warnings: ParseWarnings };
 
 const COLS = {
   code: 'ma so nhan vien', name: 'ten nhan vien', dept: 'ma phong kinh doanh',
@@ -85,12 +85,13 @@ export function parseCoreTeamWorkbook(XLSX: any, workbook: any): ParsedWorkbook 
   }
 
   const retName = sheetByName(XLSX, workbook, 'nghi viec');
+  let hasRetiredTab = false;
   if (retName) {
     const { rows: raw, missing } = readSheet(XLSX, workbook, retName, [COLS.code]);
     if (missing.length) warnings.errors.push('Tab Đã nghỉ việc thiếu cột: ' + missing.join(', '));
-    else for (const r of raw) { const c = normalizeEmployeeCode(r[COLS.code]); if (c) retiredCodes.add(c); }
+    else { hasRetiredTab = true; for (const r of raw) { const c = normalizeEmployeeCode(r[COLS.code]); if (c) retiredCodes.add(c); } }
   }
-  return { rows, retiredCodes, warnings };
+  return { rows, retiredCodes, hasRetiredTab, warnings };
 }
 
 // ── B2. Ánh xạ tên dự án trong file → dự án hệ thống ───────────────

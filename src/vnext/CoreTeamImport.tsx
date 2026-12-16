@@ -4,6 +4,7 @@ import { collection, doc, writeBatch } from 'firebase/firestore';
 import { type VCtx } from './ctx';
 import { Btn, Badge, Modal, Select, Th, Td, useToast } from './ui';
 import { loadXlsx } from '../lib/loadXlsx';
+import { clearCoreTeamCache } from './useCoreTeamIndex';
 import {
   CORE_TEAM, CORE_TEAM_IMPORTS, buildCoreTeamDocs, diffCoreTeam, mapSheetAliases, mapSheetProjects, parseCoreTeamWorkbook,
   type CoreTeamDoc, type Member, type ParsedWorkbook, type ProjectDiff,
@@ -76,8 +77,13 @@ export function CoreTeamImportModal({ c, open, onClose, allDocs }: { c: VCtx; op
         warnings: { missingCode: w.missingCode, invalidCode: w.invalidCode.length, multiName: w.multiName.length, multiProject: w.multiProject.length, unmappedProjects: w.unmapped.length },
         projectIds: Object.keys(built.docs),
       });
+      // MC-23: danh sách MÃ đã nghỉ việc (chỉ mã) — chỉ ghi khi file có tab «DS ĐÃ NGHỈ VIỆC»; ghi đè bản trước.
+      if (parsed.hasRetiredTab) {
+        b.set(doc(c.db, 'coreTeamMeta', 'retired'), { codes: [...parsed.retiredCodes].sort(), updatedAt: now, updatedBy: c.uid, importId: importRef.id });
+      }
       await b.commit();
-      toast(`Đã nhập ${memberCount} thành viên · ${projectCount} dự án`);
+      clearCoreTeamCache(c.db);
+      toast(`Đã nhập ${memberCount} thành viên · ${projectCount} dự án${parsed.hasRetiredTab ? ` · ${parsed.retiredCodes.size} mã nghỉ việc` : ''}`);
       close();
     } catch (e: any) { toast('Không nhập được: ' + (e?.code || e?.message), 'err'); }
     finally { setBusy(false); }
@@ -98,6 +104,7 @@ export function CoreTeamImportModal({ c, open, onClose, allDocs }: { c: VCtx; op
               <div className="flex flex-wrap gap-2" data-testid="vn-coreteam-import-summary">
                 <Badge c="info">{parsed.rows.length} dòng</Badge><Badge c="info">{projectCount} dự án</Badge><Badge c="ok">{memberCount} thành viên</Badge>
                 <Badge c="mute">{built.excludedRetired} dòng nghỉ việc bị loại</Badge>
+                {parsed.hasRetiredTab ? <Badge c="info">{parsed.retiredCodes.size} mã nghỉ việc sẽ được lưu</Badge> : <Badge c="warn">Không có tab «DS ĐÃ NGHỈ VIỆC» — giữ nguyên danh sách mã nghỉ việc hiện có</Badge>}
               </div>
               <div>
                 <div className="font-semibold mb-1">Ánh xạ dự án (tên trong file → dự án hệ thống)</div>

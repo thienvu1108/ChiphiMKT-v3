@@ -3,7 +3,7 @@
  * Không onSnapshot, không ghi. Lỗi ⇒ { error } (UI tự vô hiệu ô lọc, không vỡ màn).
  */
 import { useEffect, useState } from 'react';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
 import { buildCoreTeamIndex, type CoreIndex, type CoreDocIn, type CodeDocIn } from '../../lib/vnext/coreTeamIndex';
 
 const TTL_MS = 5 * 60 * 1000;
@@ -16,10 +16,15 @@ export function loadCoreTeamData(db: any): Promise<Loaded> {
   if (hit && Date.now() - hit.at < TTL_MS) return hit.promise;
   const entry: Entry = {
     at: Date.now(),
-    promise: Promise.all([getDocs(collection(db, 'coreTeam')), getDocs(collection(db, 'employeeCodes'))]).then(([cs, es]) => {
+    promise: Promise.all([
+      getDocs(collection(db, 'coreTeam')), getDocs(collection(db, 'employeeCodes')),
+      // MC-23: danh sách mã nghỉ việc — lỗi quyền / chưa có doc ⇒ rỗng (không làm hỏng màn)
+      getDoc(doc(db, 'coreTeamMeta', 'retired')).then((d) => (d.exists() ? (d.data() as any)?.codes : []), () => []),
+    ]).then(([cs, es, retiredRaw]) => {
       const coreDocs: CoreDocIn[] = []; cs.forEach((d) => { coreDocs.push({ ...(d.data() as any), id: d.id, projectId: (d.data() as any)?.projectId || d.id }); });
-      const codes: CodeDocIn[] = []; es.forEach((d) => { const v: any = d.data(); codes.push({ id: d.id, uid: v.uid, source: v.source, at: v.at }); });
-      const data = { index: buildCoreTeamIndex(coreDocs, codes), coreDocs, codes };
+      const codes: CodeDocIn[] = []; es.forEach((d) => { const v: any = d.data(); codes.push({ id: d.id, uid: v.uid, source: v.source, at: v.at, name: typeof v.name === 'string' ? v.name : undefined }); });
+      const retired = Array.isArray(retiredRaw) ? retiredRaw.map(String) : [];
+      const data = { index: buildCoreTeamIndex(coreDocs, codes, retired), coreDocs, codes };
       entry.data = data;
       return data;
     }),

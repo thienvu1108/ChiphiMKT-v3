@@ -103,3 +103,34 @@ describe('employeeCode', () => {
     await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'employeeCodes/MH0001')));
   });
 });
+
+describe('coreTeamMeta (MC-23 — mã nghỉ việc)', () => {
+  const META = (o: any = {}) => ({ codes: ['MH0098', 'MH0099'], updatedAt: 'x', updatedBy: 'adm', importId: 'imp1', ...o });
+  it('đọc: user có profile OK; chưa đăng nhập denied', async () => {
+    await seed('coreTeamMeta/retired', META());
+    await assertSucceeds(getDoc(doc(as('u1'), 'coreTeamMeta/retired')));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'coreTeamMeta/retired')));
+  });
+  it('user thường / mod / kế toán không ghi được', async () => {
+    for (const u of ['u1', 'mod1', 'acc1', 'tb1']) await assertFails(setDoc(doc(as(u), 'coreTeamMeta/retired'), META()));
+  });
+  it('Admin ghi / ghi đè được', async () => {
+    await assertSucceeds(setDoc(doc(as('adm'), 'coreTeamMeta/retired'), META()));
+    await assertSucceeds(setDoc(doc(as('adm'), 'coreTeamMeta/retired'), META({ codes: ['MH0001'] })));
+  });
+  it('key lạ / codes không phải list / quá 5000 bị chặn', async () => {
+    await assertFails(setDoc(doc(as('adm'), 'coreTeamMeta/retired'), META({ names: ['x'] })));
+    await assertFails(setDoc(doc(as('adm'), 'coreTeamMeta/retired'), META({ codes: 'MH1' })));
+    await assertFails(setDoc(doc(as('adm'), 'coreTeamMeta/retired'), META({ codes: Array.from({ length: 5001 }, (_, i) => 'MH' + String(i).padStart(4, '0')) })));
+  });
+  it('xoá bị chặn (kể cả Admin)', async () => {
+    await seed('coreTeamMeta/retired', META());
+    await assertFails(deleteDoc(doc(as('adm'), 'coreTeamMeta/retired')));
+  });
+  it('Admin update employeeCodes thêm name được; user tự tạo employeeCodes có name bị chặn', async () => {
+    await seed('employeeCodes/MH0002', { uid: 'u2', source: 'self', at: 'x', by: 'u2' });
+    await assertSucceeds(updateDoc(doc(as('adm'), 'employeeCodes/MH0002'), { name: 'Người Mẫu 02', nameAt: 'x', nameBy: 'adm' }));
+    await assertFails(selfSet('u1', 'MH1234', { ...EC('u1'), name: 'Tên Tự Đặt' }));
+    await assertFails(updateDoc(doc(as('u2'), 'employeeCodes/MH0002'), { name: 'Tên Khác' }));
+  });
+});

@@ -27,8 +27,9 @@ import { kycRequired } from '../../lib/vnext/onboarding';
 import { isBanKdLeader, isBanKdDeputy } from '../lib/orgPermissions';
 import { loadXlsx } from '../lib/loadXlsx';
 import { useCoreTeamIndex } from './useCoreTeamIndex';
-import { CoreBadge, CoreSummary, CORE_ERR_TITLE } from './CoreTeamBits';
-import { canUseCoreFilter, coreStatusOf, coreLabel, matchesCoreFilter, summarizeCore, CORE_FILTER_OPTIONS_NS, type CoreIndex, type CoreFilter } from '../../lib/vnext/coreTeamIndex';
+import { CoreBadge, CoreSummary, CoGroupBlock, CORE_ERR_TITLE } from './CoreTeamBits';
+import { lineCoreStatus } from '../../lib/vnext/coMembers';
+import { canUseCoreFilter, coreLabel, matchesCoreFilter, summarizeCore, CORE_FILTER_OPTIONS_NS, type CoreIndex, type CoreFilter } from '../../lib/vnext/coreTeamIndex';
 
 export const SUPPORT_APPROVE = 'vn.ns.support_approve';
 export const SUPPORT_EXPORT = 'vn.ns.support_export';
@@ -213,7 +214,7 @@ async function exportXlsx(c: VCtx, rows: Row[], fileName: string, core?: CoreInd
   const XLSX = await loadXlsx();
   const data = rows.map((r) => ({
     'Tháng': periodLabel(r.line.period), 'Khối': blockName(c, r.line.blockId), 'Phòng': teamName(c, r.line.teamId), 'Họ tên': r.line.ownerName || userName(c, r.line.ownerUid),
-    ...(core ? { 'Core team': coreLabel(coreStatusOf(core, r.line.ownerUid, r.line.projectId)) } : {}),
+    ...(core ? { 'Core team': coreLabel(lineCoreStatus(core, r.line)) } : {}),
     'Email': r.line.ownerEmail || '', 'Dự án': projectName(c, r.line.projectId),
     ...excelSupportPctFields(c.projects.find((p) => p.id === r.line.projectId), c.banKds || [], r.line.period),
     'Ngân sách đăng ký (đ)': Number(r.line.amount) || 0,
@@ -268,7 +269,7 @@ export function SupportReviewPanel({ c, blockId, period, lines, linesLoaded = tr
   const banKind = f.status === 'ban_pending' ? 'first' : f.status === 'ban_reapproval' ? 'reapproval' : null;
   const showCore = canUseCoreFilter(c.role);
   const coreSt = useCoreTeamIndex(c, showCore);
-  const coreOf = (r: Row) => coreStatusOf(coreSt.index, r.line.ownerUid, r.line.projectId);
+  const coreOf = (r: Row) => lineCoreStatus(coreSt.index, r.line);
   const coreF: CoreFilter = showCore && coreSt.index ? (f.core || '') : '';
   const rows = (banKind
     ? filterRows(all, { ...f, status: '' }).filter((r) => banPendingKind(r.line, r.s) === banKind)
@@ -319,7 +320,7 @@ export function SupportReviewPanel({ c, blockId, period, lines, linesLoaded = tr
             {rows.map((r) => <div key={r.line.id} data-testid="vn-support-row" data-line={r.line.id} className={`rounded-xl border p-3 space-y-1.5 ${focus === r.line.id ? 'border-[var(--mh-navy)] ring-2 ring-[#BFD0F5]' : 'border-[var(--mh-border)]'}`}>
               <div className="flex items-start gap-2">
                 {canDecide && r.status !== 'need_pay' && <input type="checkbox" className="mt-1" aria-label="Chọn" checked={sel.has(r.line.id)} onChange={(e) => { const n = new Set(sel); e.target.checked ? n.add(r.line.id) : n.delete(r.line.id); setSel(n); }} />}
-                <div className="flex-1 min-w-0"><div className="font-semibold text-[14px] truncate">{r.line.ownerName || userName(c, r.line.ownerUid)}</div><div className="text-[11px] text-[var(--mh-text-3)]">{r.line.kind === 'khoi' ? 'NS Khối' : teamName(c, r.line.teamId)}</div>{showCore && coreSt.index && <CoreBadge s={coreOf(r)} testId="vn-core-badge" />}</div>
+                <div className="flex-1 min-w-0"><div className="font-semibold text-[14px] truncate">{r.line.ownerName || userName(c, r.line.ownerUid)}</div><div className="text-[11px] text-[var(--mh-text-3)]">{r.line.kind === 'khoi' ? 'NS Khối' : teamName(c, r.line.teamId)}</div>{showCore && coreSt.index && <><CoreBadge s={coreOf(r)} testId="vn-core-badge" /><CoGroupBlock line={r.line} index={coreSt.index} ownerName={r.line.ownerName || userName(c, r.line.ownerUid)} testId="vn-core-group" /></>}</div>
                 <SupportBadge status={r.status} />
               </div>
               <div className="flex text-[13px]"><span className="flex-1 truncate">{projectName(c, r.line.projectId)}</span><b className="tabular-nums">{fmt(r.line.amount)} đ</b></div>
@@ -335,7 +336,7 @@ export function SupportReviewPanel({ c, blockId, period, lines, linesLoaded = tr
           </tr></thead><tbody>
             {rows.map((r) => <tr key={r.line.id} data-testid="vn-support-row" data-line={r.line.id} className={focus === r.line.id ? "bg-[#EEF3FF]" : ""}>
               {canDecide && <Td>{r.status !== 'need_pay' && <input type="checkbox" aria-label="Chọn" checked={sel.has(r.line.id)} onChange={(e) => { const n = new Set(sel); e.target.checked ? n.add(r.line.id) : n.delete(r.line.id); setSel(n); }} />}</Td>}
-              <Td><div className="font-medium">{r.line.ownerName || userName(c, r.line.ownerUid)}</div><div className="text-[11px] text-[var(--mh-text-3)]">{r.line.kind === 'khoi' ? 'NS Khối' : teamName(c, r.line.teamId)}</div>{showCore && coreSt.index && <CoreBadge s={coreOf(r)} testId="vn-core-badge" />}
+              <Td className="whitespace-normal break-words md:min-w-[220px] align-top"><div className="font-medium">{r.line.ownerName || userName(c, r.line.ownerUid)}</div><div className="text-[11px] text-[var(--mh-text-3)]">{r.line.kind === 'khoi' ? 'NS Khối' : teamName(c, r.line.teamId)}</div>{showCore && coreSt.index && <><CoreBadge s={coreOf(r)} testId="vn-core-badge" /><CoGroupBlock line={r.line} index={coreSt.index} ownerName={r.line.ownerName || userName(c, r.line.ownerUid)} testId="vn-core-group" /></>}
                 <div className="md:hidden text-[12px] mt-0.5" data-testid="vn-support-mobile-info">{projectName(c, r.line.projectId)} · <b>{fmt(r.line.amount)}</b>{canSee && <div className="text-[11px] text-[var(--mh-text-2)]">{r.kyc?.bankAccount ? `${r.kyc.bankName} · ${r.kyc.bankAccount} · ${r.kyc.accountHolder}` : 'Chưa khai TT thanh toán'}</div>}</div></Td>
               <Td className="hidden md:table-cell">{projectName(c, r.line.projectId)}</Td>
               <Td r className="font-semibold hidden md:table-cell">{fmt(r.line.amount)}</Td>
@@ -362,7 +363,7 @@ export function SupportReviewPanel({ c, blockId, period, lines, linesLoaded = tr
 
 /** Admin › Vận hành › Ngân sách MKT › Bản ghi đăng ký: lọc Phòng / User / Dự án / Tháng / Trạng thái, nhóm theo dự án. */
 /** Cột dùng chung mọi nhóm dự án (table-layout: fixed) → các nhóm thẳng cột với nhau. */
-const NS_REC_COLS = ['14%', '19%', '8%', '10%', '19%', '15%', '15%'];
+const NS_REC_COLS = ['24%', '15%', '8%', '9%', '17%', '14%', '13%'];
 function NsRecordsCols() {
   return <colgroup data-testid="vn-admin-ns-cols">{NS_REC_COLS.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>;
 }
@@ -401,7 +402,7 @@ export function AdminNsRecords({ c }: { c: VCtx }) {
   const isBucket = !banKind && BUCKET_ORDER.includes(f.status) && f.status !== 'pending' && f.status !== 'reapproval' && f.status !== 'need_pay';
   const showCore = canUseCoreFilter(c.role);
   const coreSt = useCoreTeamIndex(c, showCore);
-  const coreOf = (r: Row) => coreStatusOf(coreSt.index, r.line.ownerUid, r.line.projectId);
+  const coreOf = (r: Row) => lineCoreStatus(coreSt.index, r.line);
   const coreF: CoreFilter = showCore && coreSt.index ? (f.core || '') : '';
   const rows = (banKind
     ? filterRows(all, { ...f, status: '' }).filter((r) => banPendingKind(r.line, r.s) === banKind)
@@ -428,12 +429,12 @@ export function AdminNsRecords({ c }: { c: VCtx }) {
         <Card key={g.pid} data-testid="vn-admin-ns-group">
           <div className="px-4 py-2.5 flex flex-wrap items-center gap-2 border-b border-[var(--mh-border)] bg-[var(--mh-surface-2)]"><div className="font-semibold text-[14px] flex-1">{projectName(c, g.pid)}{(() => { const e = baseSupportPctAtPeriod(c.projects.find((p) => p.id === g.pid), c.banKds || [], period); return e ? <span className="ml-2 text-[12px] font-medium text-[var(--mh-text-2)]" data-testid="vn-pct-cell" title={e.fallback === 'current' ? 'Không có lịch sử bao phủ kỳ — tỉ lệ hiện tại' : (e.source === 'ban' ? 'Theo Ban KD' : 'Riêng dự án')}>· Tỉ lệ hỗ trợ MKT {fmtPct(e.pct)}{e.fallback === 'current' ? '*' : ''}</span> : <span className="ml-2 text-[12px] font-medium text-[var(--mh-text-3)]" data-testid="vn-pct-cell">· Tỉ lệ hỗ trợ MKT —</span>; })()}<PctNoteBtn project={c.projects.find((p) => p.id === g.pid)} period={period} /></div><Badge c="info">{g.rs.length} bản ghi · {fmt(g.total)} đ</Badge></div>
           {mode === 'card' ? <div className="p-2.5 grid gap-2 md:grid-cols-2 xl:grid-cols-3">{g.rs.map((r) => <div key={r.line.id} data-testid="vn-admin-ns-row" className="rounded-xl border border-[var(--mh-border)] p-3 space-y-1">
-            <div className="flex items-start gap-2"><div className="flex-1 min-w-0"><div className="font-semibold text-[13px] truncate">{r.line.ownerName || userName(c, r.line.ownerUid)}</div><div className="text-[11px] text-[var(--mh-text-3)]">{teamName(c, r.line.teamId)} · {blockName(c, r.line.blockId)}</div>{showCore && coreSt.index && <CoreBadge s={coreOf(r)} testId="vn-core-badge" />}</div><SupportBadge status={r.status} line={r.line} s={r.s} /></div>
+            <div className="flex items-start gap-2"><div className="flex-1 min-w-0"><div className="font-semibold text-[13px] break-words">{r.line.ownerName || userName(c, r.line.ownerUid)}</div><div className="text-[11px] text-[var(--mh-text-3)]">{teamName(c, r.line.teamId)} · {blockName(c, r.line.blockId)}</div>{showCore && coreSt.index && <><CoreBadge s={coreOf(r)} testId="vn-core-badge" /><CoGroupBlock line={r.line} index={coreSt.index} ownerName={r.line.ownerName || userName(c, r.line.ownerUid)} testId="vn-core-group" /></>}</div><SupportBadge status={r.status} line={r.line} s={r.s} /></div>
             <div className="text-[13px] font-bold tabular-nums">{fmt(r.line.amount)} đ</div><KycCells k={r.kyc} canSee={canSee} compact />
             {r.s?.status === 'rejected' && r.s.reason && <div className="text-[11px] text-[var(--mh-err)]">{r.s.reason}</div>}
             <div className="text-[11px] text-[var(--mh-text-2)]">{isAutoNow(r.line, r.s) ? AUTO_APPROVED_NOTE : r.s ? `${r.s.decidedByName} · ${vnTime(r.s.decidedAt)}` : '—'}</div></div>)}</div> :
-          <div className="overflow-x-auto"><table className="w-full table-fixed min-w-[980px]" data-testid="vn-admin-ns-table"><NsRecordsCols /><thead><tr><Th>Họ tên</Th><Th>Phòng</Th><Th>Khối</Th><Th r>Ngân sách</Th><Th>Thông tin TT</Th><Th>Trạng thái</Th><Th>Người duyệt</Th></tr></thead><tbody>
-            {g.rs.map((r) => <tr key={r.line.id} data-testid="vn-admin-ns-row"><Td className="font-medium truncate"><div className="truncate">{r.line.ownerName || userName(c, r.line.ownerUid)}</div>{showCore && coreSt.index && <CoreBadge s={coreOf(r)} testId="vn-core-badge" />}</Td><Td className="text-[12px] truncate" title={teamName(c, r.line.teamId)}>{teamName(c, r.line.teamId)}</Td><Td className="text-[12px] truncate">{blockName(c, r.line.blockId)}</Td>
+          <div className="overflow-x-auto"><table className="w-full table-fixed min-w-[1100px]" data-testid="vn-admin-ns-table"><NsRecordsCols /><thead><tr><Th>Họ tên</Th><Th>Phòng</Th><Th>Khối</Th><Th r>Ngân sách</Th><Th>Thông tin TT</Th><Th>Trạng thái</Th><Th>Người duyệt</Th></tr></thead><tbody>
+            {g.rs.map((r) => <tr key={r.line.id} data-testid="vn-admin-ns-row"><Td className="font-medium whitespace-normal break-words align-top min-w-[220px]"><div className="break-words">{r.line.ownerName || userName(c, r.line.ownerUid)}</div>{showCore && coreSt.index && <><CoreBadge s={coreOf(r)} testId="vn-core-badge" /><CoGroupBlock line={r.line} index={coreSt.index} ownerName={r.line.ownerName || userName(c, r.line.ownerUid)} testId="vn-core-group" /></>}</Td><Td className="text-[12px] truncate" title={teamName(c, r.line.teamId)}>{teamName(c, r.line.teamId)}</Td><Td className="text-[12px] truncate">{blockName(c, r.line.blockId)}</Td>
               <Td r className="font-semibold tabular-nums whitespace-nowrap">{fmt(r.line.amount)}</Td><Td><KycCells k={r.kyc} canSee={canSee} compact /></Td><Td><SupportBadge status={r.status} line={r.line} s={r.s} />{r.s?.status === 'rejected' && r.s.reason && <div className="text-[11px] text-[var(--mh-err)]">{r.s.reason}</div>}</Td>
               <Td className="text-[11px] text-[var(--mh-text-2)]">{isAutoNow(r.line, r.s) ? AUTO_APPROVED_NOTE : r.s ? `${r.s.decidedByName} · ${vnTime(r.s.decidedAt)}` : '—'}</Td></tr>)}
           </tbody></table></div>}

@@ -1798,6 +1798,15 @@ service cloud.firestore {
       allow read, create: if isAdmin() || isSuperAdmin();
       allow update, delete: if false;
     }
+    // MC-23: danh sách MÃ nhân viên đã nghỉ việc (chỉ mã, không tên/CCCD) — Admin ghi khi nhập Core team, mọi user đã duyệt đọc.
+    match /coreTeamMeta/{id} {
+      allow read: if isSignedIn() && hasUserData();
+      allow create, update: if (isAdmin() || isSuperAdmin())
+        && incoming().keys().hasOnly(['codes', 'updatedAt', 'updatedBy', 'importId'])
+        && incoming().get('codes', []) is list
+        && incoming().get('codes', []).size() <= 5000;
+      allow delete: if false;
+    }
     // Mỗi mã nhân viên 1 tài khoản: user chỉ TẠO (create-only) cho chính mình khi chưa có mã; Admin ghi mọi trường hợp.
     match /employeeCodes/{code} {
       allow read: if isSignedIn();

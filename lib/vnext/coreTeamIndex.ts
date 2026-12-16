@@ -7,7 +7,7 @@ import { foldText } from './coreTeam.js';
 import { normalizeRoleKey } from '../roleKey.js';
 
 export type CoreDocIn = { id?: string; projectId?: string; projectName?: string; banName?: string; members?: { code?: string; name?: string }[] };
-export type CodeDocIn = { id: string; uid?: string; source?: string; at?: unknown };
+export type CodeDocIn = { id: string; uid?: string; source?: string; at?: unknown; name?: string };
 export type CodeInfo = { code: string; source?: string; at?: unknown };
 
 export type CoreIndex = {
@@ -19,13 +19,18 @@ export type CoreIndex = {
   namesOfCode: Map<string, string[]>;
   /** dự án → các mã Core team */
   codesOfProject: Map<string, Set<string>>;
+  /** MC-23: mã → doc employeeCodes (uid + tên đã đồng bộ nếu có) */
+  codeInfo: Map<string, { uid: string; name?: string }>;
+  /** MC-23: mã đã nghỉ việc (coreTeamMeta/retired) */
+  retired: Set<string>;
 };
 
 export type CoreFilter = '' | 'core' | 'outside' | 'unknown';
 export type CoreStatus = { status: 'core' | 'outside' | 'unknown'; selfDeclared: boolean; code?: string };
 
-export function buildCoreTeamIndex(coreDocs: CoreDocIn[], codes: CodeDocIn[]): CoreIndex {
-  const idx: CoreIndex = { byUid: new Map(), projectsOfCode: new Map(), namesOfCode: new Map(), codesOfProject: new Map() };
+export function buildCoreTeamIndex(coreDocs: CoreDocIn[], codes: CodeDocIn[], retiredCodes: string[] = []): CoreIndex {
+  const idx: CoreIndex = { byUid: new Map(), projectsOfCode: new Map(), namesOfCode: new Map(), codesOfProject: new Map(), codeInfo: new Map(), retired: new Set() };
+  for (const r of retiredCodes || []) { const code = normalizeEmployeeCode(r); if (code) idx.retired.add(code); }
   for (const d of coreDocs || []) {
     const pid = String(d?.projectId ?? d?.id ?? '');
     if (!pid) continue;
@@ -44,6 +49,8 @@ export function buildCoreTeamIndex(coreDocs: CoreDocIn[], codes: CodeDocIn[]): C
     const uid = String(c?.uid ?? '');
     if (!code || !uid) continue;
     idx.byUid.set(uid, { code, source: c.source, at: c.at });
+    const nm = String(c?.name ?? '').trim();
+    idx.codeInfo.set(code, { uid, ...(nm ? { name: nm } : {}) });
   }
   return idx;
 }

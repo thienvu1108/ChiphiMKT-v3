@@ -47,6 +47,8 @@ export type NsLine = {
   payAccount?: { id: string; bankName: string; tail: string };
   /** Người cùng triển khai (Họ và tên) — khai khi Đăng ký MKT từ kỳ Tháng 12/2026, tối đa 1 người, không bắt buộc. */
   coImplementer?: string;
+  /** MC-23: nhóm phụ trách cùng (kỳ ≥ 2027-01) — tối đa 2 người, nhập bằng Mã NV. Không lưu Core/uid/CCCD. */
+  coMembers?: { code: string; name: string; hasAccount: boolean }[];
   /** Dòng do Super Admin tạo thay user (MC-6). */
   createdByRole?: string;
   predecessorLineId?: string;

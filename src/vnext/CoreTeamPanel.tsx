@@ -14,6 +14,7 @@ import {
   STATUS_HAS, STATUS_NONE, type CoreTeamDoc, type Member,
 } from '../../lib/vnext/coreTeam';
 import { CoreTeamImportModal } from './CoreTeamImport';
+import { EmpCodeNameSyncButton } from './EmpCodeNameSync';
 import { useCoreTeamIndex } from './useCoreTeamIndex';
 import { coreProjectsOfCode, reconcileCoreLinks } from '../../lib/vnext/coreTeamIndex';
 
@@ -143,6 +144,7 @@ export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] 
         <div className="flex-1" />
         <Btn onClick={exportXlsx} disabled={!shown.length} data-testid="vn-coreteam-export">⬇ Xuất Excel</Btn>
         {admin && <Btn onClick={() => setReconcileOpen(true)} disabled={!core.loaded} title={core.error ? 'Không tải được dữ liệu' : undefined} data-testid="vn-coreteam-reconcile">Rà soát liên kết</Btn>}
+        {admin && <EmpCodeNameSyncButton c={c} />}
         {admin && <Btn primary onClick={() => setImporting(true)} data-testid="vn-coreteam-import">Nhập từ Google Sheet</Btn>}
         {admin && project && <Btn onClick={() => openForm()} data-testid="vn-coreteam-add">+ Thêm thành viên</Btn>}
       </Card>

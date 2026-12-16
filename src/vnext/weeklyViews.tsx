@@ -19,6 +19,7 @@ import { useCoreTeamIndex } from './useCoreTeamIndex';
 import { CoreBadge, CoreSummary, CORE_ERR_TITLE } from './CoreTeamBits';
 import { canUseCoreFilterAt, coreStatusOf, coreLabel, CORE_FILTER_OPTIONS_NS, type CoreFilter, type CoreScreen, type CoreStatus } from '../../lib/vnext/coreTeamIndex';
 import { filterBlocksByKeep } from '../../lib/vnext/weeklyCore';
+import { lineCoreStatus } from '../../lib/vnext/coMembers';
 
 /** Báo cáo tuần: mọi NS chưa bị từ chối (GĐK/Ban). Trạng thái trên dòng không đổi. */
 export function reportableNsInclude(line: NsLine, sup: Record<string, Partial<Support> | undefined>, pay: PayMap) {
@@ -326,13 +327,26 @@ export function RollupView({ c, period, lines, linesLoaded = true, scope, title,
   const [coreFilter, setCoreFilter] = useState<CoreFilter>('');
   const core = useCoreTeamIndex(c, coreOn);
   const coreActive = coreOn && !!coreFilter && !!core.index;
-  const coreOf = coreOn ? (r: { uid: string; projectId: string }) => coreStatusOf(core.index, r.uid, r.projectId) : undefined;
+  // MC-23: kỳ ≥ 2027-01 có nhóm ⇒ Core theo dòng đăng ký (nhóm); không có dòng khớp ⇒ như MC-22 (theo người).
+  const linesByUidProject = useMemo(() => {
+    const m = new Map<string, NsLine[]>();
+    if (!coreOn) return m;
+    for (const l of lines) if ((l.kind === 'user' || l.kind === 'khoi') && l.period === period && !l.deleted && l.ownerUid) { const k = `${l.ownerUid}|${l.projectId}`; (m.get(k) || m.set(k, []).get(k)!).push(l); }
+    return m;
+  }, [lines, period, coreOn]);
+  const coreStat = (uid: string, projectId: string): CoreStatus => {
+    const ls = linesByUidProject.get(`${uid}|${projectId}`);
+    if (!ls?.length) return coreStatusOf(core.index, uid, projectId);
+    const sts = ls.map((l) => lineCoreStatus(core.index, l));
+    return sts.find((x) => x.status === 'core') || sts[0];
+  };
+  const coreOf = coreOn ? (r: { uid: string; projectId: string }) => coreStat(r.uid, r.projectId) : undefined;
   const rawData = useRollup(c, period, dot, lines, scope, { blockId, teamId, projectId });
   const data = useMemo(() => {
     if (!coreActive) return rawData;
-    const f = filterBlocksByKeep(rawData.blocks, (uid, pid) => coreStatusOf(core.index, uid, pid).status === coreFilter);
+    const f = filterBlocksByKeep(rawData.blocks, (uid, pid) => coreStat(uid, pid).status === coreFilter);
     return { ...rawData, blocks: f.blocks, total: f.total };
-  }, [rawData, coreActive, core.index, coreFilter]);
+  }, [rawData, coreActive, core.index, coreFilter, linesByUidProject]);
   // Sửa/Xoá là thao tác trên 1 báo cáo của 1 đợt → tắt ở chế độ Cả tháng.
   const canAdminEdit = !month && isAdm(c) && vnCan(c, 'vn.reports.admin_edit');
   const [adm, setAdm] = useState<{ rep: any; name: string } | null>(null);
