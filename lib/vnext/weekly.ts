@@ -3,6 +3,7 @@
  * Doc weekly_reports/{period}_{dot}_{uid}. Chi phí nhập là LUỸ KẾ cả kỳ.
  */
 import './banSupport.js'; // WEEKLY_REQUIRES_BAN_APPROVAL gate
+import { dotCount } from './period.js';
 
 export const WEEKLY_COLLECTION = 'weekly_reports';
 
@@ -107,7 +108,7 @@ export type UserRow = Agg & { uid: string; name: string; submitted: boolean; dot
 export type TeamNode = Agg & { teamId: string; users: UserRow[]; submitted: number; expected: number; dotsSubmitted: number };
 export type BlockNode = Agg & { blockId: string; teams: TeamNode[]; submitted: number; expected: number; dotsSubmitted: number };
 
-/** Số đợt / kỳ (mẫu số của cột «Nộp Báo cáo»). */
+/** Số đợt mặc định / kỳ (4). Nơi có `period` PHẢI dùng dotCount(period) (kỳ 2026-12 có 5 đợt). */
 export const DOTS_PER_PERIOD = 4;
 export type DotSel = number | 'month';
 
@@ -115,13 +116,13 @@ export type DotSel = number | 'month';
 const isSubmittedReport = (r: WeeklyReport) => !!r.submittedAt && !(r as any).deleted;
 
 /**
- * Cột «Nộp Báo cáo» (x/4) của 1 user: số đợt (1..4) TRONG kỳ `period` đã nộp.
+ * Cột «Nộp Báo cáo» (x/N, N = dotCount(period)) của 1 user: số đợt (1..N) TRONG kỳ `period` đã nộp.
  * Nháp (chưa submittedAt) và báo cáo đã xoá không tính; nhiều doc cùng đợt chỉ tính 1.
- * Ở cấp Phòng/Khối/Tổng: cộng x của từng user, mẫu số = 4 × số user.
+ * Ở cấp Phòng/Khối/Tổng: cộng x của từng user, mẫu số = dotCount(period) × số user.
  */
 export function countSubmittedDots(reports: WeeklyReport[], period: string): number {
   const dots = new Set<number>();
-  for (const r of reports) if (r.period === period && isSubmittedReport(r) && r.dot >= 1 && r.dot <= DOTS_PER_PERIOD) dots.add(r.dot);
+  for (const r of reports) if (r.period === period && isSubmittedReport(r) && r.dot >= 1 && r.dot <= dotCount(period)) dots.add(r.dot);
   return dots.size;
 }
 
@@ -250,7 +251,7 @@ export type ProjectRow = {
   key: string; blockId: string; teamId: string; uid: string; userName: string; projectId: string;
   status: 'submitted' | 'missing'; ns: number; cum: number; dotCost: number; pct: number | null; leads: number; interested: number;
   closedUnits: number; cpl: number | null; over: boolean; noBudget: boolean; difficulty?: string;
-  dotsSubmitted: number; // «Nộp Báo cáo» x/4 của user (lặp ở mọi dòng của user)
+  dotsSubmitted: number; // «Nộp Báo cáo» x/N của user (lặp ở mọi dòng của user)
 };
 
 /** Mỗi dòng = 1 user × 1 dự án đăng ký (khớp projectId). Đã nộp = đợt đã nộp và có dòng dự án đó. */

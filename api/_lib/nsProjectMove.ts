@@ -7,6 +7,7 @@ import { personAccountIds } from '../../lib/vnext/ntBudgetProjects.js';
 import { matchesMoveNt, moveNtKeys, planMoveNt, planMoveWeek, validateMoveChoices } from '../../lib/vnext/nsProjectMove.js';
 import { NsSyncError, versionConflict, type NsAmountEdit, type NsSyncPlan, type syncOptions } from '../../lib/vnext/nsSync.js';
 import { buildHist, diffLine, HISTORY_COLLECTION, SUPPORT_COLLECTION } from '../../lib/vnext/support.js';
+import { dotCount } from '../../lib/vnext/period.js';
 import { WEEKLY_COLLECTION, weeklyId, type WeeklyItem } from '../../lib/vnext/weekly.js';
 import { normalizeLegacyFieldValues } from '../../lib/legacyFieldValues.js';
 
@@ -73,7 +74,7 @@ export async function moveNsProject(c: Context, line: NsLine, edit: NsAmountEdit
   const [target, targetSupport, owner, project, ...reports] = await tx.getAll(
     db.collection(NS_COLLECTION).doc(newLineId), db.collection(SUPPORT_COLLECTION).doc(newLineId),
     db.collection('users').doc(line.ownerUid!), db.collection('projects').doc(projectId),
-    ...[1, 2, 3, 4].map((dot) => db.collection(WEEKLY_COLLECTION).doc(weeklyId(line.period, dot, line.ownerUid!))),
+    ...Array.from({ length: dotCount(line.period) }, (_, i) => i + 1).map((dot) => db.collection(WEEKLY_COLLECTION).doc(weeklyId(line.period, dot, line.ownerUid!))),
   );
   checkTarget(target, targetSupport);
   if (target.exists) {

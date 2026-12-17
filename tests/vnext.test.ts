@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getPeriodOf, periodLabel, dotsOf, currentDot, dotReportWindow, isDotReportOpen, openReportDot, DOT_REPORT_OPEN_SPAN } from '../lib/vnext/period';
+import { getPeriodOf, periodLabel, dotsOf, currentDot, dotReportWindow, isDotReportOpen, openReportDot, DOT_REPORT_OPEN_DAYS, dotCount, periodRange, periodEndIso } from '../lib/vnext/period';
 import { normLocks, openNsPeriods } from '../lib/vnext/platform';
 import { summarizeTeam, summarizeBlock, checkEdit, nsLineId, userNsByProject, visibleTeams, gdkdTeamIdsFor, canRegisterAsUser, canDeleteBlock, type NsLine } from '../lib/vnext/budget';
 import { formProjects, itemMetrics, prevCum, validateItem, freezeOnSubmit, rollup, byProject, type WeeklyReport } from '../lib/vnext/weekly';
@@ -7,13 +7,13 @@ import { buildReport, buildReconcile, recordCostBeforeVat, imageSlides, shareLin
 
 const vn = (s: string) => new Date(s + '+07:00');
 
-describe('period 21→20', () => {
+describe('period (21→20 → T12/2026 kéo dài → tháng lịch từ 2027-01)', () => {
   it('kỳ mới từ Tháng 11/2026', () => {
     expect(getPeriodOf(vn('2026-10-21T00:00:00'))).toBe('2026-11');
     expect(getPeriodOf(vn('2026-11-20T23:59:00'))).toBe('2026-11');
     expect(getPeriodOf(vn('2026-11-21T00:00:00'))).toBe('2026-12');
     expect(getPeriodOf(vn('2027-01-05T10:00:00'))).toBe('2027-01');
-    expect(getPeriodOf(vn('2026-12-25T10:00:00'))).toBe('2027-01');
+    expect(getPeriodOf(vn('2026-12-25T10:00:00'))).toBe('2026-12');
   });
   it('trước mốc giữ công thức cũ nhưng không nhảy sang 2026-11 trước 21/10', () => {
     expect(getPeriodOf(vn('2026-09-16T10:00:00'))).toBe('2026-10');
@@ -26,7 +26,8 @@ describe('period 21→20', () => {
   });
   it('label', () => {
     expect(periodLabel('2026-11')).toBe('Tháng 11/2026 (21/10–20/11)');
-    expect(periodLabel('2027-01')).toBe('Tháng 1/2027 (21/12–20/1)');
+    expect(periodLabel('2026-12')).toBe('Tháng 12/2026 (21/11–31/12)');
+    expect(periodLabel('2027-01')).toBe('Tháng 1/2027 (1/1–31/1)');
   });
   it('4 đợt (đợt 3 = 4–11, đợt 4 = 12–19)', () => {
     const d = dotsOf('2026-11');
@@ -40,7 +41,7 @@ describe('period 21→20', () => {
     expect(currentDot('2026-11', vn('2026-10-20T01:00:00'))).toBe(0);
   });
   it('cửa sổ nộp Báo cáo tuần theo đợt (mỗi đợt 3 ngày)', () => {
-    expect(DOT_REPORT_OPEN_SPAN).toEqual([3, 3, 3, 3]);
+    expect(DOT_REPORT_OPEN_DAYS).toBe(3);
     const labels = [1, 2, 3, 4].map((n) => dotReportWindow('2026-11', n).openLabel);
     expect(labels).toEqual(['27/10 – 29/10', '03/11 – 05/11', '11/11 – 13/11', '19/11 – 21/11']);
     // [đợt, ngày đầu mở, ngày cuối mở, ngày trước (đóng), ngày sau cuối (đóng)]
@@ -60,33 +61,92 @@ describe('period 21→20', () => {
     expect(openReportDot('2026-11', vn('2026-11-21T12:00:00'))).toBe(4);
     expect(dotReportWindow('2026-11', 4, vn('2026-11-21T12:00:00')).state).toBe('open');
     expect(dotReportWindow('2026-11', 4, vn('2026-11-22T00:00:00')).state).toBe('closed');
-    expect(dotReportWindow('2027-02', 4).openLabel).toBe('19/02 – 21/02');
+    expect(dotReportWindow('2027-02', 4).openLabel).toBe('28/02 – 02/03');
   });
-  it('tháng 2 năm thường: Đợt 1 kỳ 03/2027 = 27/02, 28/02, 01/03', () => {
-    expect(dotReportWindow('2027-03', 1).openLabel).toBe('27/02 – 01/03');
-    expect(isDotReportOpen('2027-03', 1, vn('2027-02-27T00:00:00'))).toBe(true);
-    expect(isDotReportOpen('2027-03', 1, vn('2027-02-28T12:00:00'))).toBe(true);
-    expect(isDotReportOpen('2027-03', 1, vn('2027-03-01T23:59:00'))).toBe(true);
-    expect(isDotReportOpen('2027-03', 1, vn('2027-02-26T23:59:00'))).toBe(false);
-    expect(isDotReportOpen('2027-03', 1, vn('2027-03-02T00:00:00'))).toBe(false);
-    expect(getPeriodOf(vn('2027-03-01T12:00:00'))).toBe('2027-03');
-    expect(openReportDot('2027-03', vn('2027-03-01T12:00:00'))).toBe(1);
+  it('getPeriodOf: các mốc biên kỳ 2026-11 / 2026-12 / 2027-01 …', () => {
+    const cases: [string, string][] = [
+      ['2026-11-20T23:59:00', '2026-11'], ['2026-11-21T00:00:00', '2026-12'],
+      ['2026-12-20T10:00:00', '2026-12'], ['2026-12-21T10:00:00', '2026-12'], ['2026-12-25T10:00:00', '2026-12'], ['2026-12-31T23:59:00', '2026-12'],
+      ['2027-01-01T00:00:00', '2027-01'], ['2027-01-31T12:00:00', '2027-01'], ['2027-02-01T00:00:00', '2027-02'], ['2028-02-29T12:00:00', '2028-02'],
+    ];
+    for (const [d, k] of cases) expect(getPeriodOf(vn(d)), d).toBe(k);
+    expect(getPeriodOf(new Date('2026-12-31T16:59:00Z'))).toBe('2026-12');
+    expect(getPeriodOf(new Date('2026-12-31T17:00:00Z'))).toBe('2027-01');
   });
-  it('tháng 2 năm nhuận: Đợt 1 kỳ 03/2028 = 27–29/02, đóng 01/03', () => {
-    expect(dotReportWindow('2028-03', 1).openLabel).toBe('27/02 – 29/02');
-    expect(isDotReportOpen('2028-03', 1, vn('2028-02-27T00:00:00'))).toBe(true);
-    expect(isDotReportOpen('2028-03', 1, vn('2028-02-29T23:59:00'))).toBe(true);
-    expect(isDotReportOpen('2028-03', 1, vn('2028-03-01T00:00:00'))).toBe(false);
+  it('periodRange / periodEndIso', () => {
+    expect(periodRange('2026-11')).toEqual({ start: { y: 2026, m: 10, d: 21 }, end: { y: 2026, m: 11, d: 20 } });
+    expect(periodRange('2026-12')).toEqual({ start: { y: 2026, m: 11, d: 21 }, end: { y: 2026, m: 12, d: 31 } });
+    expect(periodRange('2027-01')).toEqual({ start: { y: 2027, m: 1, d: 1 }, end: { y: 2027, m: 1, d: 31 } });
+    expect(periodRange('2027-02').end).toEqual({ y: 2027, m: 2, d: 28 });
+    expect(periodRange('2028-02').end).toEqual({ y: 2028, m: 2, d: 29 });
+    expect(periodRange('2027-04').end).toEqual({ y: 2027, m: 4, d: 30 });
+    expect(periodEndIso('2026-11')).toBe('2026-11-20T16:59:59.999Z');
+    expect(periodEndIso('2026-12')).toBe('2026-12-31T16:59:59.999Z');
+    expect(periodEndIso('2027-02')).toBe('2027-02-28T16:59:59.999Z');
+    expect(periodEndIso('2028-02')).toBe('2028-02-29T16:59:59.999Z');
+    expect(periodEndIso('2027-04')).toBe('2027-04-30T16:59:59.999Z');
   });
-  it('qua năm: kỳ 01/2027 Đợt 1 = 27–29/12/2026; ngày 21/12 thuộc kỳ mới nhưng Đợt 4 kỳ cũ còn mở', () => {
-    expect(dotReportWindow('2027-01', 1).openLabel).toBe('27/12 – 29/12');
-    expect(isDotReportOpen('2027-01', 1, vn('2026-12-27T00:00:00'))).toBe(true);
-    expect(isDotReportOpen('2027-01', 1, vn('2026-12-29T23:59:00'))).toBe(true);
-    expect(isDotReportOpen('2027-01', 1, vn('2026-12-30T00:00:00'))).toBe(false);
-    const d = vn('2026-12-21T10:00:00');
-    expect(getPeriodOf(d)).toBe('2027-01');
-    expect(openReportDot('2027-01', d)).toBeNull();
-    expect(openReportDot('2026-12', d)).toBe(4);
+  it('dotCount: 5 với 2026-12, còn lại 4', () => {
+    expect(dotCount('2026-12')).toBe(5);
+    for (const k of ['2026-11', '2027-01', '2027-02', '2028-02']) expect(dotCount(k)).toBe(4);
+  });
+  it('dotsOf 2026-12: 5 đợt (4 đợt cũ + Đợt 5 20/12–31/12)', () => {
+    const d = dotsOf('2026-12');
+    expect(d.map((x) => x.label)).toEqual(['21/11 – 27/11', '21/11 – 03/12', '21/11 – 11/12', '21/11 – 19/12', '21/11 – 31/12']);
+    expect(d[4].from).toEqual({ y: 2026, m: 12, d: 20 });
+    expect(d[4].to).toEqual({ y: 2026, m: 12, d: 31 });
+    expect(d[0].from).toEqual({ y: 2026, m: 11, d: 21 });
+    expect(['27/11 – 29/11', '03/12 – 05/12', '11/12 – 13/12', '19/12 – 21/12', '31/12 – 02/01'])
+      .toEqual([1, 2, 3, 4, 5].map((n) => dotReportWindow('2026-12', n).openLabel));
+  });
+  it('dotsOf 2027-01 / 2027-02: 7/14/21/28, nhãn luỹ kế từ đầu kỳ', () => {
+    expect(dotsOf('2027-01').map((x) => x.label)).toEqual(['01/01 – 07/01', '01/01 – 14/01', '01/01 – 21/01', '01/01 – 28/01']);
+    expect(dotsOf('2027-02').map((x) => x.label)).toEqual(['01/02 – 07/02', '01/02 – 14/02', '01/02 – 21/02', '01/02 – 28/02']);
+    expect(dotsOf('2027-01')[3].from).toEqual({ y: 2027, m: 1, d: 22 });
+  });
+  it('currentDot gồm dotCount+1 (sau đợt cuối)', () => {
+    expect(currentDot('2026-12', vn('2026-12-19T12:00:00'))).toBe(4);
+    expect(currentDot('2026-12', vn('2026-12-20T00:00:00'))).toBe(5);
+    expect(currentDot('2026-12', vn('2026-12-31T23:00:00'))).toBe(5);
+    expect(currentDot('2026-12', vn('2027-01-01T00:00:00'))).toBe(6);
+    expect(currentDot('2027-01', vn('2026-12-31T23:00:00'))).toBe(0);
+    expect(currentDot('2027-01', vn('2027-01-07T12:00:00'))).toBe(1);
+    expect(currentDot('2027-01', vn('2027-01-28T12:00:00'))).toBe(4);
+    expect(currentDot('2027-01', vn('2027-01-29T12:00:00'))).toBe(5);
+    expect(currentDot('2027-01', vn('2027-01-31T12:00:00'))).toBe(5);
+  });
+  // [kỳ, đợt, ngày đầu mở, ngày cuối mở] — ngày liền trước (đóng) / liền sau (đóng) tự suy ra
+  const OPEN: [string, number, string, string][] = [
+    ['2027-01', 1, '2027-01-07', '2027-01-09'], ['2027-01', 2, '2027-01-14', '2027-01-16'],
+    ['2027-01', 3, '2027-01-21', '2027-01-23'], ['2027-01', 4, '2027-01-28', '2027-01-30'],
+    ['2027-02', 1, '2027-02-07', '2027-02-09'], ['2027-02', 4, '2027-02-28', '2027-03-02'],
+    ['2028-02', 4, '2028-02-28', '2028-03-01'],
+    ['2027-04', 4, '2027-04-28', '2027-04-30'],
+    ['2026-12', 1, '2026-11-27', '2026-11-29'], ['2026-12', 2, '2026-12-03', '2026-12-05'],
+    ['2026-12', 3, '2026-12-11', '2026-12-13'], ['2026-12', 4, '2026-12-19', '2026-12-21'],
+    ['2026-12', 5, '2026-12-31', '2027-01-02'],
+  ];
+  const dayStep = (iso: string, k: number) => { const t = new Date(iso + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + k); return t.toISOString().slice(0, 10); };
+  it.each(OPEN)('cửa sổ mở/đóng đầu-cuối: %s Đợt %i (%s → %s)', (key, n, first, last) => {
+    expect(isDotReportOpen(key, n, vn(`${dayStep(first, -1)}T23:59:00`))).toBe(false);
+    expect(isDotReportOpen(key, n, vn(`${first}T00:00:00`))).toBe(true);
+    expect(isDotReportOpen(key, n, vn(`${last}T23:59:00`))).toBe(true);
+    expect(isDotReportOpen(key, n, vn(`${dayStep(last, 1)}T00:00:00`))).toBe(false);
+  });
+  it('2026-12 Đợt 5 / 2027-01: mốc chi tiết + 31/01 đã đóng + dot ngoài phạm vi', () => {
+    expect(isDotReportOpen('2026-12', 5, vn('2026-12-30T23:59:00'))).toBe(false);
+    expect(isDotReportOpen('2026-12', 5, vn('2026-12-31T00:00:00'))).toBe(true);
+    expect(isDotReportOpen('2026-12', 5, vn('2027-01-02T23:59:00'))).toBe(true);
+    expect(isDotReportOpen('2026-12', 5, vn('2027-01-03T00:00:00'))).toBe(false);
+    expect(isDotReportOpen('2027-01', 4, vn('2027-01-31T00:00:00'))).toBe(false);
+    expect(isDotReportOpen('2027-01', 5, vn('2027-01-31T12:00:00'))).toBe(false);
+    expect(() => dotReportWindow('2027-01', 5)).toThrow();
+    expect(dotReportWindow('2027-02', 4).openLabel).toBe('28/02 – 02/03');
+    expect(dotReportWindow('2028-02', 4).openLabel).toBe('28/02 – 01/03');
+    expect(dotReportWindow('2027-04', 4).openLabel).toBe('28/04 – 30/04');
+    expect(openReportDot('2026-12', vn('2027-01-01T12:00:00'))).toBe(5);
+    expect(openReportDot('2027-01', vn('2027-01-01T12:00:00'))).toBeNull();
+    expect(openReportDot('2027-01', vn('2027-01-08T12:00:00'))).toBe(1);
   });
   it('kỳ mở đăng ký NS chỉ theo «Thời gian MỞ» (14 → 5, Tháng này) + khoá kỳ đã qua', () => {
     const rec = (apply: number | null) => ({ on: true, fromDay: 14, fromMin: 0, toDay: 5, toMin: 0, apply, exceptions: [] });

@@ -1217,7 +1217,7 @@ export const BanKdManagementView: React.FC<BanKdManagementViewProps> = ({
 
                   {/* Month Filter */}
                   <div className="space-y-1 w-full md:w-auto">
-                    <label className="text-[10px] font-black text-[var(--mh-text-3)] uppercase tracking-wider block ml-0.5">Theo tháng (kỳ 21→20)</label>
+                    <label className="text-[10px] font-black text-[var(--mh-text-3)] uppercase tracking-wider block ml-0.5">Theo kỳ tháng</label>
                     <Select value={budgetMonthFilter} onValueChange={setBudgetMonthFilter}>
                       <SelectTrigger data-testid="bankd-budget-month-filter" className="w-full md:w-[210px] text-xs h-11 md:h-9 rounded-xl border-[var(--mh-border)] bg-[var(--mh-surface-2)]">
                         <SelectValue placeholder="Tháng / Kỳ" />

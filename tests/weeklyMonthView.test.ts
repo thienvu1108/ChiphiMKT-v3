@@ -1,9 +1,34 @@
 import { describe, it, expect } from 'vitest';
+import { dotCount } from '../lib/vnext/period';
 import { rollup, projectRows, countSubmittedDots, aggregateMonthItems, type WeeklyReport } from '../lib/vnext/weekly';
 
 const P = '2026-11';
 const rep = (dot: number, uid: string, items: any[], submitted = true, extra: any = {}): WeeklyReport =>
   ({ period: P, dot, uid, items, ...(submitted ? { submittedAt: `2026-11-0${dot}` } : {}), ...extra } as WeeklyReport);
+
+describe('countSubmittedDots — kỳ 2026-12 đếm x/5, kỳ khác bỏ qua dot 5', () => {
+  const r12 = (dot: number) => ({ ...rep(dot, 'u', []), period: '2026-12' } as WeeklyReport);
+  it('2026-12: Đợt 5 được tính (tối đa 5)', () => {
+    expect(countSubmittedDots([1, 2, 3, 4, 5].map(r12), '2026-12')).toBe(5);
+    expect(countSubmittedDots([r12(5)], '2026-12')).toBe(1);
+    expect(countSubmittedDots([r12(6)], '2026-12')).toBe(0);
+    expect(dotCount('2026-12')).toBe(5);
+  });
+  it('kỳ khác: dot 5 bị bỏ qua (tối đa 4)', () => {
+    expect(countSubmittedDots([1, 2, 3, 4, 5].map((d) => rep(d, 'u', [])), P)).toBe(4);
+    expect(countSubmittedDots([5].map((d) => ({ ...rep(d, 'u', []), period: '2027-01' } as WeeklyReport)), '2027-01')).toBe(0);
+  });
+  it('rollup 2026-12: cột Cả tháng lấy luỹ kế đợt mới nhất đã nộp (Đợt 5), dotsSubmitted = 5', () => {
+    const users = [{ uid: 'u', name: 'U', teamId: 'T', blockId: 'B' }];
+    const nsByUser = new Map([['u', new Map([['pA', 1000]])]]);
+    const reps = [1, 5].map((d) => ({ ...r12(d), items: [{ projectId: 'pA', cumCost: d * 100, leads: 1, interested: 0 }] } as WeeklyReport));
+    const out = rollup({ period: '2026-12', dot: 'month', users, reports: reps, nsByUser });
+    expect(out.total.cum).toBe(500);
+    expect(out.total.dotsSubmitted).toBe(2);
+    const r5 = rollup({ period: '2026-12', dot: 5, users, reports: reps, nsByUser });
+    expect(r5.total.submitted).toBe(1);
+  });
+});
 
 describe('countSubmittedDots (Nộp Báo cáo x/4)', () => {
   it('đếm số đợt đã nộp trong kỳ; nháp & báo cáo đã xoá & kỳ khác không tính', () => {

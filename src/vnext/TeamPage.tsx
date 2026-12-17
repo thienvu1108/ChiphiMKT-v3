@@ -46,7 +46,7 @@ export default function TeamPage({ c, navReq }: { c: VCtx; navReq?: { tab: strin
   }, [teamChoices.map((t) => t.id).join(','), c.teamId]);
   const pickTeam = (id: string) => { setTeamId(id); persistTeamFilter(id); };
   const tid = teamChoices.some((t) => t.id === teamId) ? teamId : (teamChoices.length ? resolveTeamFilter(teamChoices, readStoredTeamFilter(), c.teamId || '') : '');
-  // Gợi ý kỳ/đợt từ popup «Nhắc nộp Báo cáo tuần» (ngày 21 → Đợt 4 kỳ trước).
+  // Gợi ý kỳ/đợt từ popup «Nhắc nộp Báo cáo tuần» (đầu kỳ mới vẫn còn Đợt cuối kỳ trước, vd 01–02/01/2027 → Đợt 5 kỳ 2026-12).
   const [wkHint, setWkHint] = useState(() => takeWeeklyTarget());
   const [period, setPeriod] = useState(() => wkHint?.period || defaultPeriod(c.settings));
   useEffect(() => { if (!navReq?.n) return; const t = takeWeeklyTarget(); if (t) { setWkHint(t); setPeriod(t.period); } }, [navReq?.n]);
@@ -94,7 +94,7 @@ export default function TeamPage({ c, navReq }: { c: VCtx; navReq?: { tab: strin
   const curTab = tabs.find((t) => t.id === tab && !t.hidden) ? tab : tabs.find((t) => t.id === defTab && !t.hidden) ? defTab : tabs.find((t) => !t.hidden)!.id;
 
   return (
-    <Shell title="Quản lý Phòng KD" sub="Đăng ký Ngân sách MKT, Báo cáo tuần và Báo cáo Phòng — kỳ 21 → 20 hằng tháng.">
+    <Shell title="Quản lý Phòng KD" sub="Đăng ký Ngân sách MKT, Báo cáo tuần và Báo cáo Phòng — kỳ theo tháng: từ 01/2027 tính ngày 01 → cuối tháng.">
       <div className="flex flex-wrap gap-2 items-end">
         {teamChoices.length > 1 ? <Field label="Phòng"><SearchSelect value={tid} onChange={pickTeam} options={teamChoices.map((t) => ({ value: t.id, label: `${t.name}${isTeamActive(t) ? '' : ' (Ngừng hoạt động)'}${pendingByTeam[t.id] ? ` (${pendingByTeam[t.id]} chờ duyệt)` : ''}` }))} /></Field>
           : <div className="text-[13px]"><div className="text-[11px] text-[var(--mh-text-2)]">Phòng</div><b>{tid ? teamName(c, tid) : 'Chưa có Phòng'}</b></div>}

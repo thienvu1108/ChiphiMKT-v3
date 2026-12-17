@@ -5,8 +5,8 @@ import { Card, Btn, Badge, Th, Td, Field, Select, MoneyInput, Input, Kpi, Empty,
 import { vnCan } from './ctx';
 import { type VCtx, projectName, teamName, blockName, userName, uidOf, blockOfTeam, useWeekly, isAdm, canViewAll } from './ctx';
 import { userNsByProject, type NsLine } from '../../lib/vnext/budget';
-import { WEEKLY_COLLECTION, weeklyId, formProjects, prevCum, itemMetrics, validateItem, freezeOnSubmit, rollup, byProject, scopeKhoiReports, NON_REPORTING_ROLES, khoiRegistrants, projectRows, sumProjectRowKpis, DOTS_PER_PERIOD, type DotSel, type ProjectRow, type WeeklyItem, type WeeklyReport, type BlockNode } from '../../lib/vnext/weekly';
-import { dotsOf, currentDot, periodLabel, dotReportWindow, openReportDot } from '../../lib/vnext/period';
+import { WEEKLY_COLLECTION, weeklyId, formProjects, prevCum, itemMetrics, validateItem, freezeOnSubmit, rollup, byProject, scopeKhoiReports, NON_REPORTING_ROLES, khoiRegistrants, projectRows, sumProjectRowKpis, type DotSel, type ProjectRow, type WeeklyItem, type WeeklyReport, type BlockNode } from '../../lib/vnext/weekly';
+import { dotsOf, dotCount, currentDot, periodLabel, dotReportWindow, openReportDot } from '../../lib/vnext/period';
 import { loadXlsx } from '../lib/loadXlsx';
 import { exportBaseName, blockCodeOf, teamCodeOf } from '../../lib/vnext/exportName';
 import { normalizeRoleKey } from '../lib/rolePermissions';
@@ -29,7 +29,7 @@ export function reportableNsInclude(line: NsLine, sup: Record<string, Partial<Su
 function DotChips({ period, dot, onChange, submitted, month }: { period: string; dot: number; onChange: (n: number) => void; submitted?: Set<number>; month?: { on: boolean; onClick: () => void } }) {
   const cur = currentDot(period);
   return (
-    <div className={`grid grid-cols-2 gap-2 ${month ? 'md:grid-cols-5' : 'md:grid-cols-4'}`}>
+    <div className={`grid grid-cols-2 gap-2 ${dotCount(period) + (month ? 1 : 0) === 6 ? 'md:grid-cols-6' : dotCount(period) + (month ? 1 : 0) === 5 ? 'md:grid-cols-5' : 'md:grid-cols-4'}`}>
       {dotsOf(period).map((d) => {
         const on = !month?.on && d.n === dot;
         const win = dotReportWindow(period, d.n);
@@ -51,7 +51,7 @@ function DotChips({ period, dot, onChange, submitted, month }: { period: string;
       {month && (
         <button onClick={month.onClick} className={`text-left rounded-xl border px-3 py-2 col-span-2 md:col-span-1 ${month.on ? 'bg-[var(--mh-navy)] border-[var(--mh-navy)] text-white' : 'bg-[var(--mh-surface)] border-[var(--mh-border)]'}`} data-testid="vn-weekly-dot-month">
           <div className="text-[13px] font-semibold">Cả tháng</div>
-          <div className={`text-[11px] ${month.on ? 'text-white/80' : 'text-[var(--mh-text-2)]'}`}>Gộp {DOTS_PER_PERIOD} đợt của kỳ</div>
+          <div className={`text-[11px] ${month.on ? 'text-white/80' : 'text-[var(--mh-text-2)]'}`}>Gộp {dotCount(period)} đợt của kỳ</div>
         </button>
       )}
     </div>
@@ -69,7 +69,7 @@ export function WeeklyForm({ c, period, lines, linesLoaded = true, blockId, init
   const pay = usePayMap(c.db);
   const cd = currentDot(period);
   const openDot = openReportDot(period);
-  const [dot, setDot] = useState(() => (initialDot && initialDot >= 1 && initialDot <= 4 ? initialDot : 0) || openDot || (cd >= 1 && cd <= 4 ? cd : cd > 4 ? 4 : 1));
+  const [dot, setDot] = useState(() => (initialDot && initialDot >= 1 && initialDot <= dotCount(period) ? initialDot : 0) || openDot || (cd >= 1 && cd <= dotCount(period) ? cd : cd > dotCount(period) ? dotCount(period) : 1));
   const ns = useMemo(() => userNsByProject(lines, period, c.uid, {
     includeLine: (l) => reportableNsInclude(l, sup, pay),
     amountOf: (l) => reportableNsAmount(l, sup[l.id]),
@@ -257,7 +257,7 @@ export function useRollup(c: VCtx, period: string, dot: DotSel, lines: NsLine[],
 
 export async function exportRollupXlsx(c: VCtx, period: string, dot: DotSel, rows: ProjectRow[], fileName: string, coreOf?: (r: ProjectRow) => CoreStatus) {
   const XLSX = await loadXlsx();
-  const out = rows.map((r) => ({ Kỳ: periodLabel(period), Đợt: dot === 'month' ? 'Cả tháng' : dot, Khối: blockName(c, r.blockId), Phòng: teamName(c, r.teamId), User: r.userName, 'Dự án': projectName(c, r.projectId), 'Trạng thái': r.status === 'submitted' ? 'Đã nộp' : 'Chưa nộp', 'Nộp Báo cáo': `${r.dotsSubmitted}/${DOTS_PER_PERIOD}`, NS: r.ns, 'Chi phí luỹ kế': r.cum, 'Chi đợt này': r.dotCost, '% dùng': r.pct ?? '', Lead: r.leads, 'Khách QT': r.interested, 'Số căn chốt': r.closedUnits, 'Giá TB/lead': r.cpl ?? '', 'Vượt NS': r.over ? 'Có' : '', 'Không còn NS': r.noBudget ? 'Có' : '', 'Khó khăn': r.difficulty || '', ...(coreOf ? { 'Core team': coreLabel(coreOf(r)) } : {}) }));
+  const out = rows.map((r) => ({ Kỳ: periodLabel(period), Đợt: dot === 'month' ? 'Cả tháng' : dot, Khối: blockName(c, r.blockId), Phòng: teamName(c, r.teamId), User: r.userName, 'Dự án': projectName(c, r.projectId), 'Trạng thái': r.status === 'submitted' ? 'Đã nộp' : 'Chưa nộp', 'Nộp Báo cáo': `${r.dotsSubmitted}/${dotCount(period)}`, NS: r.ns, 'Chi phí luỹ kế': r.cum, 'Chi đợt này': r.dotCost, '% dùng': r.pct ?? '', Lead: r.leads, 'Khách QT': r.interested, 'Số căn chốt': r.closedUnits, 'Giá TB/lead': r.cpl ?? '', 'Vượt NS': r.over ? 'Có' : '', 'Không còn NS': r.noBudget ? 'Có' : '', 'Khó khăn': r.difficulty || '', ...(coreOf ? { 'Core team': coreLabel(coreOf(r)) } : {}) }));
   const ws = XLSX.utils.json_to_sheet(out);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Bao cao tuan');
@@ -268,7 +268,7 @@ export type StatusFilter = 'all' | 'submitted' | 'missing';
 const STATUS_OPTS = [{ value: 'all', label: 'Tất cả' }, { value: 'submitted', label: 'Đã nộp' }, { value: 'missing', label: 'Chưa nộp' }];
 
 /** Bảng phẳng User × Dự án, sắp Khối → Phòng → User → Dự án (desktop: bảng; mobile: thẻ). */
-function ProjectRowsTable({ c, rows, levels, onEdit, coreOf }: { c: VCtx; rows: ProjectRow[]; levels: ('block' | 'team' | 'user')[]; onEdit?: (uid: string, name: string) => void; coreOf?: (r: ProjectRow) => CoreStatus }) {
+function ProjectRowsTable({ c, period, rows, levels, onEdit, coreOf }: { c: VCtx; period: string; rows: ProjectRow[]; levels: ('block' | 'team' | 'user')[]; onEdit?: (uid: string, name: string) => void; coreOf?: (r: ProjectRow) => CoreStatus }) {
   if (!rows.length) return <Empty>Không có dữ liệu cho bộ lọc này</Empty>;
   const showB = levels.includes('block'), showT = levels.includes('team');
   const st0 = (r: ProjectRow) => r.status === 'submitted' ? <Badge c="ok">Đã nộp</Badge> : <Badge c="err">Chưa nộp</Badge>;
@@ -286,7 +286,7 @@ function ProjectRowsTable({ c, rows, levels, onEdit, coreOf }: { c: VCtx; rows: 
               <Td className="whitespace-nowrap">{newU ? r.userName : ''}</Td>
               <Td className="font-medium">{projectName(c, r.projectId)}{r.noBudget && <> <Badge c="mute">Không còn ngân sách</Badge></>}{coreOf && <CoreBadge s={coreOf(r)} testId="vn-report-core-badge" />}{r.difficulty && <div className="text-[11px] italic text-[var(--mh-text-2)]">“{r.difficulty}”</div>}</Td>
               <Td className="whitespace-nowrap">{st(r)}</Td>
-              <Td r className="whitespace-nowrap" data-testid="vn-report-dots">{r.dotsSubmitted}/{DOTS_PER_PERIOD}</Td>
+              <Td r className="whitespace-nowrap" data-testid="vn-report-dots">{r.dotsSubmitted}/{dotCount(period)}</Td>
               <Td r>{fmt(r.ns)}</Td><Td r>{r.status === 'submitted' ? fmt(r.cum) : '—'}</Td><Td r>{r.status === 'submitted' ? fmt(r.dotCost) : '—'}</Td><Td r><Pct pct={r.pct} over={r.over} /></Td><Td r>{fmt(r.leads)}</Td><Td r>{fmt(r.interested)}</Td><Td r>{fmt(r.closedUnits)}</Td><Td r>{r.cpl ? fmt(r.cpl) : '—'}</Td><Td r>{r.over ? <Badge c="err">Vượt</Badge> : ''}</Td>
             </tr>
           );
@@ -299,7 +299,7 @@ function ProjectRowsTable({ c, rows, levels, onEdit, coreOf }: { c: VCtx; rows: 
             <div className="text-[11px] text-[var(--mh-text-2)]">{[showB && blockName(c, r.blockId), showT && teamName(c, r.teamId), r.userName].filter(Boolean).join(' · ')}</div>
             {coreOf && <CoreBadge s={coreOf(r)} testId="vn-report-core-badge" />}
             <div className="grid grid-cols-3 gap-1 mt-1 text-[12px]"><div>NS <b>{fmtM(r.ns)}</b></div><div>Luỹ kế <b>{r.status === 'submitted' ? fmtM(r.cum) : '—'}</b></div><div>Lead <b>{fmt(r.leads)}</b></div></div>
-            <div className="text-[12px] mt-0.5">Nộp Báo cáo <b>{r.dotsSubmitted}/{DOTS_PER_PERIOD}</b></div>
+            <div className="text-[12px] mt-0.5">Nộp Báo cáo <b>{r.dotsSubmitted}/{dotCount(period)}</b></div>
             {r.noBudget && <Badge c="mute">Không còn ngân sách</Badge>}{r.over && <Badge c="err">Vượt NS</Badge>}
           </div>
         ))}
@@ -310,7 +310,7 @@ function ProjectRowsTable({ c, rows, levels, onEdit, coreOf }: { c: VCtx; rows: 
 
 export function RollupView({ c, period, lines, linesLoaded = true, scope, title, levels = ['block', 'team', 'user'], showFilters = true, allowExport = true, coreScreen, isBanLeader, isBanDeputy }: { c: VCtx; period: string; lines: NsLine[]; linesLoaded?: boolean; scope: RollScope; title: string; levels?: ('block' | 'team' | 'user')[]; showFilters?: boolean; allowExport?: boolean; coreScreen?: CoreScreen; isBanLeader?: boolean; isBanDeputy?: boolean }) {
   const cd = currentDot(period);
-  const [dotN, setDot] = useState(cd >= 1 && cd <= 4 ? cd : cd > 4 ? 4 : 1);
+  const [dotN, setDot] = useState(cd >= 1 && cd <= dotCount(period) ? cd : cd > dotCount(period) ? dotCount(period) : 1);
   const [monthView, setMonthView] = useState(false);
   const month = monthView;
   const dot: DotSel = month ? 'month' : dotN;
@@ -403,14 +403,14 @@ export function RollupView({ c, period, lines, linesLoaded = true, scope, title,
       </div>
       <Card>
         <div className="px-4 py-3 font-semibold text-[14px] border-b border-[var(--mh-border)] flex flex-wrap gap-2 items-center"><span className="flex-1">{title}{view === 'project' && ' · theo Dự án'}</span>{view === 'project' && <span className="text-[12px] font-normal text-[var(--mh-text-2)]">{rows.length} dòng · {rowKpi.submitted}/{rowKpi.expected} dự án đã nộp</span>}</div>
-        {view === 'project' ? <ProjectRowsTable c={c} rows={rows} levels={levels} coreOf={coreOf} onEdit={canAdminEdit ? (uid, name) => { const r = repOf(uid); if (r) setAdm({ rep: r, name }); } : undefined} /> : !flatTeams.length ? <Empty>Không có dữ liệu cho bộ lọc này</Empty> : (
+        {view === 'project' ? <ProjectRowsTable c={c} period={period} rows={rows} levels={levels} coreOf={coreOf} onEdit={canAdminEdit ? (uid, name) => { const r = repOf(uid); if (r) setAdm({ rep: r, name }); } : undefined} /> : !flatTeams.length ? <Empty>Không có dữ liệu cho bộ lọc này</Empty> : (
           <div className="overflow-x-auto"><table className="w-full min-w-[820px]"><thead><tr><Th>{levels.includes('block') ? 'Khối / Phòng / User' : levels.includes('team') ? 'Phòng / User' : 'User'}</Th><Th>Nộp</Th><Th r>Nộp Báo cáo</Th><Th r>NS</Th><Th r>Chi phí luỹ kế</Th><Th r>{month ? 'Chi cả tháng' : 'Chi đợt này'}</Th><Th r>% dùng</Th><Th r>Lead</Th><Th r>Khách QT</Th><Th r>Số căn chốt</Th><Th r>Giá TB/lead</Th><Th r>Vượt NS</Th></tr></thead><tbody>
             {data.blocks.map((b) => {
               const bk = 'b' + b.blockId;
               const bOpen = !levels.includes('block') || open[bk] !== false;
               return (
                 <React.Fragment key={b.blockId}>
-                  {levels.includes('block') && <AggRow label={<button onClick={() => setOpen((o) => ({ ...o, [bk]: !bOpen }))} className="font-bold">{bOpen ? '▾' : '▸'} {blockName(c, b.blockId)}</button>} a={b} sub={`${b.submitted}/${b.expected}`} cls="bg-[var(--mh-navy-50)]" />}
+                  {levels.includes('block') && <AggRow dots={dotCount(period)} label={<button onClick={() => setOpen((o) => ({ ...o, [bk]: !bOpen }))} className="font-bold">{bOpen ? '▾' : '▸'} {blockName(c, b.blockId)}</button>} a={b} sub={`${b.submitted}/${b.expected}`} cls="bg-[var(--mh-navy-50)]" />}
                   {bOpen && b.teams.map((t) => {
                     const tk = 't' + t.teamId;
                     const tOpen = !levels.includes('team') || !!open[tk] || onlyMissing;
@@ -418,13 +418,13 @@ export function RollupView({ c, period, lines, linesLoaded = true, scope, title,
                     if (status !== 'all' && !us.length) return null;
                     return (
                       <React.Fragment key={t.teamId}>
-                        {levels.includes('team') && <AggRow label={<button onClick={() => toggle(tk)} className={`font-semibold ${levels.includes('block') ? 'pl-4' : ''}`}>{tOpen ? '▾' : '▸'} {teamName(c, t.teamId)}</button>} a={t} sub={`${t.submitted}/${t.expected}`} cls="bg-[#FAFBFD]" />}
+                        {levels.includes('team') && <AggRow dots={dotCount(period)} label={<button onClick={() => toggle(tk)} className={`font-semibold ${levels.includes('block') ? 'pl-4' : ''}`}>{tOpen ? '▾' : '▸'} {teamName(c, t.teamId)}</button>} a={t} sub={`${t.submitted}/${t.expected}`} cls="bg-[#FAFBFD]" />}
                         {tOpen && us.map((u) => (
                           <React.Fragment key={u.uid}>
                             <tr className={u.over ? 'bg-red-50/50' : ''}>
                               <Td className={levels.includes('team') ? 'pl-10' : ''}><button onClick={() => toggle('u' + u.uid)}>{u.projects.length ? (open['u' + u.uid] ? '▾ ' : '▸ ') : ''}{u.name}</button></Td>
                               <Td className="whitespace-nowrap">{u.submitted ? <Badge c="ok">Đã nộp</Badge> : <Badge c="err">Chưa nộp</Badge>}{canAdminEdit && u.submitted && repOf(u.uid) && <> <Btn small onClick={() => setAdm({ rep: repOf(u.uid), name: u.name })} data-testid="vn-weekly-admin-edit">Sửa/Xoá</Btn></>}</Td>
-                              <Td r className="whitespace-nowrap">{u.dotsSubmitted}/{DOTS_PER_PERIOD}</Td>
+                              <Td r className="whitespace-nowrap">{u.dotsSubmitted}/{dotCount(period)}</Td>
                               <Td r>{fmt(u.ns)}</Td><Td r>{fmt(u.cum)}</Td><Td r>{fmt(u.dotCost)}</Td><Td r><Pct pct={u.ns ? Math.round((u.cum / u.ns) * 1000) / 10 : null} over={u.cum > u.ns && u.ns > 0} /></Td><Td r>{fmt(u.leads)}</Td><Td r>{fmt(u.interested)}</Td><Td r>{fmt(u.closedUnits)}</Td><Td r>{u.leads ? fmt(u.cum / u.leads) : '—'}</Td><Td r>{u.over ? <Badge c="err">{u.over}</Badge> : ''}</Td>
                             </tr>
                             {open['u' + u.uid] && u.projects.map((p) => (
@@ -438,7 +438,7 @@ export function RollupView({ c, period, lines, linesLoaded = true, scope, title,
                 </React.Fragment>
               );
             })}
-            <AggRow label={<b>TỔNG</b>} a={tot} sub={`${tot.submitted}/${tot.expected}`} cls="bg-[var(--mh-bg)] font-semibold" />
+            <AggRow dots={dotCount(period)} label={<b>TỔNG</b>} a={tot} sub={`${tot.submitted}/${tot.expected}`} cls="bg-[var(--mh-bg)] font-semibold" />
           </tbody></table></div>
         )}
       </Card>
@@ -495,6 +495,6 @@ function AdminReportModal({ c, rep, name, onClose }: { c: VCtx; rep: any; name: 
   );
 }
 
-function AggRow({ label, a, sub, cls }: any) {
-  return <tr className={`${cls} ${a.over ? 'text-[var(--mh-text)]' : ''}`}><Td>{label}</Td><Td><span className="text-[12px]">{sub}</span></Td><Td r className="whitespace-nowrap">{a.dotsSubmitted}/{(a.expected || 0) * DOTS_PER_PERIOD}</Td><Td r>{fmt(a.ns)}</Td><Td r>{fmt(a.cum)}</Td><Td r>{fmt(a.dotCost)}</Td><Td r><Pct pct={a.ns ? Math.round((a.cum / a.ns) * 1000) / 10 : null} over={a.cum > a.ns && a.ns > 0} /></Td><Td r>{fmt(a.leads)}</Td><Td r>{fmt(a.interested)}</Td><Td r>{fmt(a.closedUnits)}</Td><Td r>{a.leads ? fmt(a.cum / a.leads) : '—'}</Td><Td r>{a.over ? <Badge c="err">⚠ {a.over}</Badge> : ''}</Td></tr>;
+function AggRow({ label, a, sub, cls, dots }: any) {
+  return <tr className={`${cls} ${a.over ? 'text-[var(--mh-text)]' : ''}`}><Td>{label}</Td><Td><span className="text-[12px]">{sub}</span></Td><Td r className="whitespace-nowrap">{a.dotsSubmitted}/{(a.expected || 0) * dots}</Td><Td r>{fmt(a.ns)}</Td><Td r>{fmt(a.cum)}</Td><Td r>{fmt(a.dotCost)}</Td><Td r><Pct pct={a.ns ? Math.round((a.cum / a.ns) * 1000) / 10 : null} over={a.cum > a.ns && a.ns > 0} /></Td><Td r>{fmt(a.leads)}</Td><Td r>{fmt(a.interested)}</Td><Td r>{fmt(a.closedUnits)}</Td><Td r>{a.leads ? fmt(a.cum / a.leads) : '—'}</Td><Td r>{a.over ? <Badge c="err">⚠ {a.over}</Badge> : ''}</Td></tr>;
 }
