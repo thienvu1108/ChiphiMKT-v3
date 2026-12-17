@@ -219,7 +219,7 @@ import { OnboardingGate, ApprovalsPanel, TransferPanel, usePendingRequests, acti
 import { needsOnboarding, kycRequired } from '../lib/vnext/onboarding';
 const VN_LEGACY_ONBOARDING = false;
 import { VN_FEATURE_KEYS, editablePerms, effectiveVnPerms, vnDefaultPerms, vnPermissionGroups } from '../lib/vnext/featureRegistry';
-import { getPeriodOf as vnGetPeriodOf, now as vnNow } from '../lib/vnext/period';
+import { getPeriodOf as vnGetPeriodOf, now as vnNow, periodRange as vnPeriodRange } from '../lib/vnext/period';
 import { reminderTargets, navActionFor } from '../lib/vnext/weeklyReminder';
 import { openNsPeriods, activeLock as vnActiveLock, pastLocked as vnPastLocked, type Locks as VnLocks } from '../lib/vnext/platform';
 import { useLocks as useVnLocks } from './vnext/locks';
@@ -1087,7 +1087,7 @@ const getMarketingMonth = (date: Date | any) => {
   if (!date) return '';
   const d = parseTimestampToDate(date);
   if (!d || isNaN(d.getTime())) return '';
-  // v-next: kỳ 21 → 20 (giờ VN) từ Tháng 11/2026; trước mốc giữ công thức cũ (ngày ≥ 15). Xem lib/vnext/period.ts
+  // v-next: kỳ 21 → 20 (T11/2026), kỳ 2026-12 kéo dài tới 31/12, từ 2027-01 = tháng lịch (giờ VN); trước mốc giữ công thức cũ (ngày ≥ 15). Xem lib/vnext/period.ts
   return vnGetPeriodOf(d);
 };
 
@@ -4567,10 +4567,9 @@ export default function AuthenticatedApp() {
     try {
       const [year, month] = monthStr.split('-').map(Number);
       if (!year || !month || isNaN(year) || isNaN(month)) return '';
-      // Month M is 21/(M-1) - 20/M
-      const endDate = new Date(year, month - 1, 20);
-      const startDate = new Date(year, month - 2, 21);
-      return `( ${safeFormat(startDate, 'd/M')} - ${safeFormat(endDate, 'd/M')} )`;
+      // Khoảng ngày của kỳ: dùng lib/vnext/period (≤ T11/2026: 21/(M-1)-20/M; T12/2026: 21/11-31/12; từ 2027-01: 1 → cuối tháng)
+      const { start, end } = vnPeriodRange(monthStr);
+      return `( ${start.d}/${start.m} - ${end.d}/${end.m} )`;
     } catch (e) {
       return '';
     }
@@ -4763,10 +4762,9 @@ export default function AuthenticatedApp() {
     if (!monthStr) return '';
     try {
       const [year, month] = monthStr.split('-').map(Number);
-      // Chu kỳ Marketing Tháng M: 21/(M-1) - 20/M (Thời hạn mở đăng ký: 15/(M-1) đến hết 05/M)
-      const startDate = new Date(year, month - 2, 21);
-      const endDate = new Date(year, month - 1, 20);
-      return `Tháng ${month} ( ${safeFormat(startDate, 'd/M')} - ${safeFormat(endDate, 'd/M')} )`;
+      // Khoảng ngày kỳ Marketing Tháng M theo lib/vnext/period (xem getReportingPeriod)
+      const { start, end } = vnPeriodRange(monthStr);
+      return `Tháng ${month} ( ${start.d}/${start.m} - ${end.d}/${end.m} )`;
     } catch (e) {
       return '';
     }

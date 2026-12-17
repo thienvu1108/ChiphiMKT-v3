@@ -2042,10 +2042,13 @@ service cloud.firestore {
     }
 
     // Báo cáo tuần: user tự nộp trong cửa sổ đợt; quản lý chỉ đọc. Admin/Super Admin sửa mọi lúc.
-    // Cửa sổ (giờ VN, kỳ period=YYYY-MM = tháng M): đợt1 = 27–29/(M−1) (tháng 2 năm thường: 27/02, 28/02, 01/03); đợt2 = 3–5/M; đợt3 = 11–13/M; đợt4 = 19–21/M.
+    // Cửa sổ nộp mở 3 ngày lịch tính từ mốc `to` của đợt (giờ VN; khớp lib/vnext/period isDotReportOpen):
+    //  - Kỳ ≤ 2026-12 (period=YYYY-MM = tháng M): đợt1 = 27–29/(M−1) (tháng 2 năm thường: 27/02, 28/02, 01/03); đợt2 = 3–5/M; đợt3 = 11–13/M; đợt4 = 19–21/M.
+    //  - Kỳ 2026-12 có thêm Đợt 5 = 31/12/2026, 01/01/2027, 02/01/2027 (shape: dot 5 chỉ hợp lệ với period 2026-12).
+    //  - Kỳ ≥ 2027-01 (tháng lịch): đợt1 = 7–9/M; đợt2 = 14–16/M; đợt3 = 21–23/M; đợt4 = 28–30/M (Tháng 2: 28/02, 01/03, 02/03; năm nhuận: 28/02, 29/02, 01/03).
     function weeklyShapeOk(d, id) {
       return d.period is string && d.period.matches('^[0-9]{4}-[0-9]{2}$')
-        && d.dot is int && d.dot >= 1 && d.dot <= 4
+        && d.dot is int && d.dot >= 1 && (d.dot <= 4 || (d.dot == 5 && d.period == '2026-12'))
         && d.uid is string && id == d.period + '_' + string(d.dot) + '_' + d.uid
         && d.items is list && d.items.size() <= 60;
     }
@@ -2054,13 +2057,15 @@ service cloud.firestore {
       let M = vnMIdx(period);
       let cur = t.year() * 12 + t.month();
       let d = t.day();
-      return M > 0 && (
-        (dot == 1 && ((cur == M - 1 && d >= 27 && d <= 29)
+      return M > 0 && (M > 2027 * 12
+        ? ((cur == M && dot >= 1 && d >= dot * 7 && d <= dot * 7 + 2)
+          || (dot == 4 && cur == M + 1 && t.month() == 3 && d <= (t.year() % 4 == 0 && (t.year() % 100 != 0 || t.year() % 400 == 0) ? 1 : 2)))
+        : ((dot == 1 && ((cur == M - 1 && d >= 27 && d <= 29)
           || (cur == M && d == 1 && t.month() == 3 && !(t.year() % 4 == 0 && (t.year() % 100 != 0 || t.year() % 400 == 0)))))
         || (dot == 2 && cur == M && d >= 3 && d <= 5)
         || (dot == 3 && cur == M && d >= 11 && d <= 13)
         || (dot == 4 && cur == M && d >= 19 && d <= 21)
-      );
+        || (dot == 5 && M == 2026 * 12 + 12 && ((cur == M && d == 31) || (cur == M + 1 && d <= 2)))));
     }
     match /weekly_reports/{repId} {
       allow read: if isSignedIn() && (

@@ -5,7 +5,7 @@ import { pushNotif, banManagers } from './notify';
 import { NS_COLLECTION, nsLineId, appendHistory, type NsLine, type NsKind } from '../../lib/vnext/budget';
 import { WEEKLY_COLLECTION, weeklyId, stripItemsForProject } from '../../lib/vnext/weekly';
 import { type VCtx, notifyUser, projectName, isAdm } from './ctx';
-import { periodLabel } from '../../lib/vnext/period';
+import { periodLabel, dotCount } from '../../lib/vnext/period';
 import { personAccountIds, ntPeriodKey } from '../../lib/vnext/ntBudgetProjects';
 import { buildDeleteAudit, buildSaWriteAudit, buildRestoreAudit, stripUndefined, weeklyRemoval, mergeWeeklyItems, amountBeforeDelete, latestSoftDeleteAudit, type WeeklySnapItem, type NsImpact } from '../../lib/vnext/nsAdmin';
 import type { NsSyncPlan, NsSyncRequest } from '../../lib/vnext/nsSync';
@@ -101,7 +101,7 @@ export async function deleteNsLine(c: VCtx, line: NsLine, hard: boolean, reason?
   try { await cleanupWeeklyForNsLine(c, line); } catch (e: any) { console.warn('[cleanupWeeklyForNsLine]', e?.code || e?.message); }
 }
 
-/** Gỡ item weekly_reports khớp period + uid + projectId trên 4 đợt. Không có PII mới. */
+/** Gỡ item weekly_reports khớp period + uid + projectId trên mọi đợt của kỳ (dotCount). Không có PII mới. */
 export async function cleanupWeeklyForNsLine(c: VCtx, line: NsLine) {
   const uid = line.ownerUid;
   if (!uid || !line.period || !line.projectId) return;
@@ -109,7 +109,7 @@ export async function cleanupWeeklyForNsLine(c: VCtx, line: NsLine) {
   const batch = writeBatch(c.db);
   let n = 0;
   const now = new Date().toISOString();
-  for (const dot of [1, 2, 3, 4]) {
+  for (let dot = 1; dot <= dotCount(line.period); dot++) {
     const id = weeklyId(line.period, dot, uid);
     const ref = doc(c.db, WEEKLY_COLLECTION, id);
     const snap = await getDoc(ref);
@@ -149,7 +149,7 @@ export async function previewWeeklyForNsLine(c: VCtx, line: NsLine): Promise<{ d
   const docs: WeeklySnapItem[] = [];
   const uid = line.ownerUid;
   if (!uid || !line.period || !line.projectId || (line.kind !== 'user' && line.kind !== 'khoi')) return { docs, count: 0 };
-  for (const dot of [1, 2, 3, 4]) {
+  for (let dot = 1; dot <= dotCount(line.period); dot++) {
     const id = weeklyId(line.period, dot, uid);
     const snap = await getDoc(doc(c.db, WEEKLY_COLLECTION, id));
     if (!snap.exists()) continue;

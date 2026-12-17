@@ -5,7 +5,7 @@ export type BanNsFilter = { month?: string; projectId?: string; block?: string }
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** "2026-11" → "Tháng 11/2026 (21/10 – 20/11)". Kỳ M = 21/(M-1) → 20/M. */
+/** "2026-11" → "Tháng 11/2026 (21/10 – 20/11)", "2027-01" → "Tháng 1/2027 (01/01 – 31/01)". Kỳ ≤ 2026-11 = 21/(M-1) → 20/M; 2026-12 = 21/11 → 31/12; từ 2027-01 = tháng lịch (01 → cuối tháng). Nguồn: periodRange. */
 export function kyMonthLabel(key: string): string {
   const [y, m] = String(key || '').split('-').map(Number);
   if (!y || !m) return String(key || '');

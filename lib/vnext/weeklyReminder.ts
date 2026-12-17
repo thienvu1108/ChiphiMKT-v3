@@ -3,14 +3,14 @@
  * Cửa sổ nộp lấy từ lib/vnext/period (trùng firestore.rules vnWeeklyDotOpen).
  */
 import { useSyncExternalStore } from 'react';
-import { addPeriods, dotReportWindow, getPeriodOf, openReportDot, type DotReportWindow } from './period.js';
+import { addPeriods, dotCount, dotReportWindow, getPeriodOf, openReportDot, type DotReportWindow } from './period.js';
 import { userNsByProject, type NsLine } from './budget.js';
 import { formProjects, type WeeklyReport } from './weekly.js';
 import { isNsReportableLine, reportableNsAmount, type Support } from './support.js';
 
 export type ReminderTarget = { period: string; dot: number; window: DotReportWindow };
 
-/** Kỳ+đợt đang trong cửa sổ nộp tại `date`. Ưu tiên kỳ hiện tại; ngày 21 → Đợt 4 kỳ trước (getPeriodOf đã sang kỳ mới). */
+/** Kỳ+đợt đang trong cửa sổ nộp tại `date`. Ưu tiên kỳ hiện tại; đầu kỳ mới vẫn còn Đợt cuối kỳ trước (vd 01–02/01/2027 → 2026-12#5; 01–02/03 → Đợt 4 kỳ tháng 2). */
 export function reminderTargets(date: Date): ReminderTarget[] {
   const cur = getPeriodOf(date);
   const out: ReminderTarget[] = [];
@@ -82,7 +82,7 @@ export function takeWeeklyTarget(): { period: string; dot: number } | null {
     if (!raw) return null;
     setTimeout(() => { try { sessionStorage.removeItem(WEEKLY_TARGET_KEY); } catch { /* ignore */ } }, 3000);
     const o = JSON.parse(raw);
-    return o && /^\d{4}-\d{2}$/.test(String(o.period)) && Number(o.dot) >= 1 && Number(o.dot) <= 4 ? { period: String(o.period), dot: Number(o.dot) } : null;
+    return o && /^\d{4}-\d{2}$/.test(String(o.period)) && Number(o.dot) >= 1 && Number(o.dot) <= dotCount(String(o.period)) ? { period: String(o.period), dot: Number(o.dot) } : null;
   } catch { return null; }
 }
 

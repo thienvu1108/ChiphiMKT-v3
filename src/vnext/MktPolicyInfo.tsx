@@ -63,7 +63,7 @@ export const MktPolicyInfo: React.FC = () => {
 
       {/* 01 — Hỗ trợ Marketing */}
       <div className="rounded-2xl border border-[var(--mh-border)] bg-[var(--mh-surface)] p-4 sm:p-5 shadow-sm">
-        <SectionHead no="01" title="Hỗ trợ Marketing" apply="Áp dụng từ kỳ kinh doanh tháng 12/2026" range="21/11/2026 – 20/12/2026" />
+        <SectionHead no="01" title="Hỗ trợ Marketing" apply="Áp dụng từ kỳ kinh doanh tháng 12/2026" range="21/11/2026 – 31/12/2026" />
         <p className="text-[13px] text-[var(--mh-text-2)] mb-3">Điểm thi đua và mức hỗ trợ được tính theo <b>từng sale</b>.</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <Stat tone="navy" value="50%" title="Mức hỗ trợ cơ sở" desc="Áp dụng cho tất cả dự án." />

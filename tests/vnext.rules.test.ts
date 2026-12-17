@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, deleteDoc, where, Timestamp, writeBatch } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
-import { addPeriods, getPeriodOf, isDotReportOpen } from '../lib/vnext/period';
+import { addPeriods, dotCount, getPeriodOf, isDotReportOpen } from '../lib/vnext/period';
 
 const RULES = readFileSync(resolve(process.cwd(), 'firestore.rules'), 'utf8');
 const [EMU_HOST, EMU_PORT] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
@@ -189,14 +189,14 @@ describe('weekly_reports', () => {
     await assertFails(setDoc(doc(as('u1'), 'weekly_reports', '2026-11_1_u2'), w('u2')));
     await assertFails(setDoc(doc(as('u1'), 'weekly_reports', '2026-11_2_u1'), w('u1', 1)));
   });
-  it('cửa sổ nộp 4 đợt (giờ VN) khớp isDotReportOpen của lib theo thời điểm hiện tại', async () => {
+  it('cửa sổ nộp (4 đợt; kỳ 2026-12 có 5 đợt) khớp isDotReportOpen của lib theo thời điểm hiện tại; dot > dotCount(period) bị từ chối', async () => {
     const nowD = new Date();
     const cur = getPeriodOf(nowD);
     for (const period of [addPeriods(cur, -1), cur, addPeriods(cur, 1)]) {
-      for (const dot of [1, 2, 3, 4]) {
+      for (const dot of [1, 2, 3, 4, 5, 6]) {
         const ref = doc(as('u1'), 'weekly_reports', `${period}_${dot}_u1`);
         const data = { ...w('u1', dot), period };
-        if (isDotReportOpen(period, dot, nowD)) await assertSucceeds(setDoc(ref, data));
+        if (dot <= dotCount(period) && isDotReportOpen(period, dot, nowD)) await assertSucceeds(setDoc(ref, data));
         else await assertFails(setDoc(ref, data));
       }
     }
@@ -387,6 +387,13 @@ describe('weekly_reports — Admin sửa / xoá mềm', () => {
     await assertFails(updateDoc(doc(as('mod'), 'weekly_reports', '2026-11_1_u1'), { deleted: true }));
     await assertFails(updateDoc(doc(as('u1'), 'weekly_reports', '2026-11_1_u1'), { deleted: true }));
     await assertSucceeds(setDoc(doc(as('u1'), 'weekly_reports', '2026-11_1_u1'), w)); // nộp lại sau khi bị xoá
+  });
+  it('shape Đợt 5: Admin ghi được dot 5 kỳ 2026-12; dot 5 kỳ 2027-01 và dot 6 bị từ chối', async () => {
+    const it1 = [{ projectId: 'P1', cumCost: 1, leads: 0, interested: 0 }];
+    await assertSucceeds(setDoc(doc(as('adm'), 'weekly_reports', '2026-12_5_u1'), { period: '2026-12', dot: 5, uid: 'u1', items: it1 }));
+    await assertFails(setDoc(doc(as('adm'), 'weekly_reports', '2027-01_5_u1'), { period: '2027-01', dot: 5, uid: 'u1', items: it1 }));
+    await assertFails(setDoc(doc(as('adm'), 'weekly_reports', '2026-12_6_u1'), { period: '2026-12', dot: 6, uid: 'u1', items: it1 }));
+    await assertFails(setDoc(doc(as('adm'), 'weekly_reports', '2026-11_5_u1'), { period: '2026-11', dot: 5, uid: 'u1', items: it1 }));
   });
   it('Admin bị tắt quyền vn.reports.admin_edit trong Phân quyền thì không sửa được', async () => {
     await seed('rolePermissions/admin', { permissions: [], knownKeys: ['vn.reports.admin_edit'] });

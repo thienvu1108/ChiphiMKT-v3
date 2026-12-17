@@ -308,7 +308,7 @@ export function LocksPage({ c }: { c: VCtx }) {
   const convertToOpen = () => {
     const nx: any = {};
     for (const k of ['nsCreate', 'nsEdit', 'nt'] as LockKind[]) { const rp = recParse(rec[k]); const cv = lockRecToOpen(typeof rp === 'string' ? undefined : rp); nx[k] = { ...oDraftOf(undefined, k), on: cv.rec.on, recOn: cv.rec.on, fromDay: String(cv.rec.fromDay), fromTime: hm(cv.rec.fromMin), toDay: String(cv.rec.toDay), toTime: hm(cv.rec.toMin), apply: APPLY_DEF[k] }; }
-    nx.nt = { ...nx.nt, on: true, recOn: true, fromDay: '21', fromTime: '00:00', toDay: '27', toTime: '00:00', apply: '0' };   // Phong 24/10: NT tháng M mở 21/M 00:00 → hết 26/M
+    nx.nt = { ...nx.nt, on: true, recOn: true, fromDay: '21', fromTime: '00:00', toDay: '27', toTime: '00:00', apply: '0' };   // Phong 24/10: NT tháng M mở 21/M 00:00 → hết 26/M. LƯU Ý MC-25: số 21/27 là preset theo kỳ 21→20 cũ; cấu hình thật nằm ở vnLocks do Super Admin đặt — kỳ tháng lịch từ 2027-01 cần anh Phong chốt lại preset (KHÔNG tự đổi).
     setPast((p) => ({ ...p, nt: { ...p.nt, day: p.nt.on ? '27' : p.nt.day, time: '00:00', offset: '0' } }));
     setOd(nx); toast('Đã chuyển lịch khoá lặp hiện tại sang thời gian MỞ tương đương — kiểm tra rồi bấm «Lưu cài đặt».');
   };

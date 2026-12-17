@@ -2,9 +2,11 @@ import { describe, it, expect } from 'vitest';
 import { kyMonthLabel, matchesBanNsFilter, groupByProject, activeFilterCount } from '../src/lib/banNsFilters';
 
 describe('kyMonthLabel', () => {
-  it('kỳ M = 21/(M-1) → 20/M', () => {
+  it('kỳ ≤ 2026-11: 21/(M-1) → 20/M; 2026-12: 21/11 → 31/12; từ 2027-01: tháng lịch', () => {
     expect(kyMonthLabel('2026-11')).toBe('Tháng 11/2026 (21/10 – 20/11)');
-    expect(kyMonthLabel('2027-01')).toBe('Tháng 1/2027 (21/12 – 20/01)');
+    expect(kyMonthLabel('2026-12')).toBe('Tháng 12/2026 (21/11 – 31/12)');
+    expect(kyMonthLabel('2027-01')).toBe('Tháng 1/2027 (01/01 – 31/01)');
+    expect(kyMonthLabel('2027-02')).toBe('Tháng 2/2027 (01/02 – 28/02)');
   });
   it('bad key passthrough', () => expect(kyMonthLabel('x')).toBe('x'));
 });

@@ -99,7 +99,7 @@ export function legacyBaseSupportPctAtPeriod(p: PProj, bans: PBan[], period: str
 }
 
 /**
- * % hỗ trợ MKT của dự án theo kỳ (as-of cuối kỳ 20/M VN).
+ * % hỗ trợ MKT của dự án theo kỳ (as-of cuối ngày cuối kỳ, giờ VN: 20/M với kỳ ≤ 2026-11, 31/12/2026 với 2026-12, cuối tháng M từ 2027-01).
  * Kỳ < SUPPORT_V2_FROM → logic cũ (kể cả rơi về % Ban). Kỳ ≥ 2026-12 hoặc không có kỳ → chỉ riêng dự án.
  * Không có lịch sử bao phủ kỳ → dùng tỉ lệ hiện tại (fallback: 'current').
  */

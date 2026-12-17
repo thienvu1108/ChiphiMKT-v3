@@ -31,7 +31,7 @@ import { PayGateBanner } from './SupportViews';
 import { useMyKyc } from './KycViews';
 import { accountsOf, defaultAccount, snapOf, snapLabel, maskTail, hasPayInfo } from '../../lib/vnext/kyc';
 
-/** Cột «Tỉ lệ hỗ trợ MKT» = % của dự án theo kỳ đang xem (cuối kỳ 20/M). Kỳ < 12/2026: riêng dự án → Ban; từ 12/2026 chỉ riêng dự án + nút «i» ghi chú. */
+/** Cột «Tỉ lệ hỗ trợ MKT» = % của dự án theo kỳ đang xem (as-of cuối kỳ: 20/M kỳ ≤ 11/2026, 31/12/2026, cuối tháng từ 2027-01). Kỳ < 12/2026: riêng dự án → Ban; từ 12/2026 chỉ riêng dự án + nút «i» ghi chú. */
 const PctTh = () => <Th r><span className="hidden sm:inline">Tỉ lệ hỗ trợ MKT</span><span className="sm:hidden">% HT MKT</span></Th>;
 /** MC-22: dòng chỉ đọc «Bạn thuộc / không thuộc Core team dự án này» (chỉ khi user đã có Mã NV). */
 function MyCoreInfo({ c, index, projectId }: { c: VCtx; index: ReturnType<typeof useCoreTeamIndex>['index']; projectId: string }) {

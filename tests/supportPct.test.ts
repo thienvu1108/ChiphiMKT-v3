@@ -49,8 +49,13 @@ describe('Tỉ lệ hỗ trợ MKT', () => {
 });
 
 describe('Base % theo kỳ', () => {
-  it('periodEndIso = cuối 20/M giờ VN', () => {
+  it('periodEndIso = cuối ngày cuối kỳ giờ VN (20/M kỳ ≤ 2026-11; 31/12/2026; cuối tháng từ 2027-01)', () => {
     expect(periodEndIso('2026-11')).toBe('2026-11-20T16:59:59.999Z');
+    expect(periodEndIso('2026-10')).toBe('2026-10-20T16:59:59.999Z');
+    expect(periodEndIso('2026-12')).toBe('2026-12-31T16:59:59.999Z');
+    expect(periodEndIso('2027-02')).toBe('2027-02-28T16:59:59.999Z');
+    expect(periodEndIso('2028-02')).toBe('2028-02-29T16:59:59.999Z');
+    expect(periodEndIso('2027-04')).toBe('2027-04-30T16:59:59.999Z');
   });
   it('pctAtCutoff: lịch sử trước kỳ / sau kỳ / hiện tại', () => {
     const cut = periodEndIso('2026-11');

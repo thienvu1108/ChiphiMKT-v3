@@ -25,14 +25,36 @@ describe('reminderTargets', () => {
     ['2026-12-20T10:00:00', ['2026-12#4']],
     ['2026-12-21T10:00:00', ['2026-12#4']], // getPeriodOf = 2027-01 nhưng Đợt 4 kỳ trước còn mở
     ['2026-12-22T00:00:00', []],
-    ['2027-02-27T10:00:00', ['2027-03#1']],
-    ['2027-03-01T10:00:00', ['2027-03#1']],
-    ['2027-03-02T00:00:00', []],
+    ['2026-12-30T23:59:00', []],
+    ['2026-12-31T00:00:00', ['2026-12#5']],
+    ['2027-01-01T00:00:00', ['2026-12#5']],
+    ['2027-01-02T23:59:00', ['2026-12#5']],
+    ['2027-01-03T00:00:00', []],
+    ['2027-01-07T00:00:00', ['2027-01#1']],
+    ['2027-01-31T10:00:00', []],
+    ['2027-02-28T10:00:00', ['2027-02#4']],
+    ['2027-03-01T10:00:00', ['2027-02#4']],
+    ['2027-03-02T23:59:00', ['2027-02#4']],
+    ['2027-03-03T00:00:00', []],
+    ['2028-03-01T10:00:00', ['2028-02#4']],
+    ['2028-03-02T00:00:00', []],
   ])('%s → %j', (d, exp) => { expect(tg(d as string)).toEqual(exp); });
+  it('takeWeeklyTarget: dot 5 chỉ hợp lệ với kỳ 2026-12', async () => {
+    const { takeWeeklyTarget, WEEKLY_TARGET_KEY } = await import('../lib/vnext/weeklyReminder');
+    const store: Record<string, string> = {};
+    (globalThis as any).sessionStorage = { getItem: (k: string) => store[k] ?? null, removeItem: (k: string) => { delete store[k]; }, setItem: (k: string, v: string) => { store[k] = v; } };
+    const take = (o: any) => { store[WEEKLY_TARGET_KEY] = JSON.stringify(o); return takeWeeklyTarget(); };
+    expect(take({ period: '2026-12', dot: 5 })).toEqual({ period: '2026-12', dot: 5 });
+    expect(take({ period: '2027-01', dot: 5 })).toBeNull();
+    expect(take({ period: '2026-12', dot: 6 })).toBeNull();
+    expect(take({ period: '2027-01', dot: 4 })).toEqual({ period: '2027-01', dot: 4 });
+    delete (globalThis as any).sessionStorage;
+  });
   it('window.openTo = ngày cuối cửa sổ', () => {
     const t = reminderTargets(vn('2026-12-21T10:00:00'))[0];
     expect(t.window.openTo).toEqual({ y: 2026, m: 12, d: 21 });
-    expect(reminderTargets(vn('2027-03-01T10:00:00'))[0].window.openTo).toEqual({ y: 2027, m: 3, d: 1 });
+    expect(reminderTargets(vn('2027-03-01T10:00:00'))[0].window.openTo).toEqual({ y: 2027, m: 3, d: 2 });
+    expect(reminderTargets(vn('2027-01-01T10:00:00'))[0].window.openTo).toEqual({ y: 2027, m: 1, d: 2 });
   });
 });
 
