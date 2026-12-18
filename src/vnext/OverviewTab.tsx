@@ -3,6 +3,7 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { type VCtx, useNsLines } from './ctx';
 import { Field, Select } from './ui';
 import { normalizeMonth } from '../../lib/vnext/ntReport';
+import { canBanMonthOptions, defaultCanBanMonth } from '../../lib/vnext/canBan';
 import { buildOverview } from '../../lib/vnext/overviewReport';
 import { banOfProject } from '../../lib/vnext/supportPct';
 import { OverviewReportView, type OverviewLayout } from '../components/OverviewReportView';
@@ -18,15 +19,10 @@ export type OverviewScope =
  * Không dùng nsSupport (buildOverview chỉ cần ns_lines/acceptances/can_ban/projects/bans).
  */
 export function OverviewTab({ c, scope, title, desc }: { c: VCtx; scope: OverviewScope; title?: string; desc?: string }) {
-  const months = useMemo(() => {
-    const s = new Set<string>();
-    for (const a of c.acceptances || []) { const m = normalizeMonth(a?.month); if (/^[0-9]{4}-[0-9]{2}$/.test(m)) s.add(m); }
-    const arr = [...s].sort((a, b) => b.localeCompare(a));
-    return arr.length ? arr : [normalizeMonth(new Date().toISOString().slice(0, 7))].filter((m) => /^[0-9]{4}-[0-9]{2}$/.test(m));
-  }, [c.acceptances]);
+  const months = useMemo(() => canBanMonthOptions((c.acceptances || []).map((a: any) => normalizeMonth(a?.month))), [c.acceptances]);
 
   const [month, setMonth] = useState('');
-  useEffect(() => { if (!month && months.length) setMonth(months[0]); }, [months, month]);
+  useEffect(() => { if (!month && months.length) setMonth(defaultCanBanMonth(months)); }, [months, month]);
 
   const { lines } = useNsLines(c, month ? [month] : [], 'all');
   const [canBan, setCanBan] = useState<any[]>([]);
