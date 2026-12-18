@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Building2, Home, Save, Loader2, Plus } from 'lucide-react';
 import { normalizeMonth } from '../../lib/vnext/ntReport';
-import { CAN_BAN_COLLECTION, canBanDocId, canBanOf, parseCanBanQty, type CanBanLine } from '../../lib/vnext/canBan';
+import { canBanMonthOptions, defaultCanBanMonth, CAN_BAN_COLLECTION, canBanDocId, canBanOf, parseCanBanQty, type CanBanLine } from '../../lib/vnext/canBan';
 import { AcceptanceSearchableSelect } from './acceptance/AcceptanceSearchableSelect';
 
 interface CanBanManagerProps {
@@ -22,12 +22,7 @@ interface CanBanManagerProps {
 
 /** Mục "Căn bán": Admin nhập số căn bán theo Tháng × Khối × Dự án (collection can_ban). */
 export function CanBanManager({ blocks, projects, acceptances, user, isAdmin }: CanBanManagerProps) {
-  const months = useMemo(() => {
-    const s = new Set<string>();
-    for (const a of acceptances || []) { const m = normalizeMonth(a?.month); if (/^[0-9]{4}-[0-9]{2}$/.test(m)) s.add(m); }
-    const arr = [...s].sort((a, b) => b.localeCompare(a));
-    return arr.length ? arr : [normalizeMonth(new Date().toISOString().slice(0, 7))].filter((m) => /^[0-9]{4}-[0-9]{2}$/.test(m));
-  }, [acceptances]);
+  const months = useMemo(() => canBanMonthOptions((acceptances || []).map((a: any) => normalizeMonth(a?.month))), [acceptances]);
 
   const [month, setMonth] = useState<string>('');
   const [blockId, setBlockId] = useState<string>('');
@@ -36,7 +31,7 @@ export function CanBanManager({ blocks, projects, acceptances, user, isAdmin }: 
   const [extraProjectIds, setExtraProjectIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => { if (!month && months.length) setMonth(months[0]); }, [months, month]);
+  useEffect(() => { if (!month && months.length) setMonth(defaultCanBanMonth(months)); }, [months, month]);
   useEffect(() => { if (!blockId && (blocks || []).length) setBlockId(blocks[0].id); }, [blocks, blockId]);
   // Đổi Tháng/Khối → bỏ nháp chưa lưu, bỏ dự án thêm tay.
   useEffect(() => { setDrafts({}); setExtraProjectIds([]); }, [month, blockId]);

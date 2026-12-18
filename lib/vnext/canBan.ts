@@ -16,6 +16,8 @@ export type CanBanLine = {
   updatedByName?: string;
 };
 
+import { addPeriods, getPeriodOf, now } from './period';
+
 const PERIOD_RE = /^[0-9]{4}-[0-9]{2}$/;
 
 /** Id tài liệu ổn định cho 1 ô (month, blockId, projectId). */
@@ -86,4 +88,25 @@ export function sumCanBanByBan(
     m.set(banId, (m.get(banId) || 0) + l.soLuong);
   }
   return m;
+}
+
+/**
+ * Danh sách tháng cho bộ chọn "Căn bán"/Tổng quan: hợp các tháng có Nghiệm thu với dải kỳ liên tục
+ * từ kỳ sớm nhất (hoặc kỳ hiện tại -3 nếu chưa có) đến kỳ hiện tại +2. Mới → cũ, không trùng.
+ */
+export function canBanMonthOptions(acceptanceMonths: unknown[] | null | undefined, today: Date = now()): string[] {
+  const cur = getPeriodOf(today);
+  const s = new Set<string>();
+  for (const m of acceptanceMonths || []) { if (typeof m === 'string' && PERIOD_RE.test(m)) s.add(m); }
+  const earliest = s.size ? [...s].sort()[0] : addPeriods(cur, -3);
+  const end = addPeriods(cur, 2);
+  let k = earliest < end ? earliest : end;
+  for (let i = 0; i < 600 && k <= end; i++) { s.add(k); k = addPeriods(k, 1); }
+  return [...s].sort((a, b) => b.localeCompare(a));
+}
+
+/** Tháng mặc định: kỳ hiện tại nếu có trong danh sách, ngược lại phần tử đầu. */
+export function defaultCanBanMonth(options: string[], today: Date = now()): string {
+  const cur = getPeriodOf(today);
+  return options.includes(cur) ? cur : (options[0] || '');
 }
