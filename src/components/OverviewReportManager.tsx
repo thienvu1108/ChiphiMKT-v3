@@ -3,6 +3,7 @@ import { collection, onSnapshot, query as fsQuery, where as fsWhere } from 'fire
 import { db } from '../firebase';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { normalizeMonth } from '../../lib/vnext/ntReport';
+import { canBanMonthOptions, defaultCanBanMonth } from '../../lib/vnext/canBan';
 import { buildOverview } from '../../lib/vnext/overviewReport';
 import { OverviewReportView } from './OverviewReportView';
 
@@ -16,19 +17,14 @@ interface OverviewReportManagerProps {
 }
 
 export function OverviewReportManager({ acceptances, projects, blocks, teams, bans }: OverviewReportManagerProps) {
-  const months = useMemo(() => {
-    const s = new Set<string>();
-    for (const a of acceptances || []) { const m = normalizeMonth(a?.month); if (/^[0-9]{4}-[0-9]{2}$/.test(m)) s.add(m); }
-    const arr = [...s].sort((a, b) => b.localeCompare(a));
-    return arr.length ? arr : [normalizeMonth(new Date().toISOString().slice(0, 7))].filter((m) => /^[0-9]{4}-[0-9]{2}$/.test(m));
-  }, [acceptances]);
+  const months = useMemo(() => canBanMonthOptions((acceptances || []).map((a: any) => normalizeMonth(a?.month))), [acceptances]);
 
   const [month, setMonth] = useState('');
   const [nsLines, setNsLines] = useState<any[]>([]);
   const [nsSupport, setNsSupport] = useState<Record<string, any>>({});
   const [canBanLines, setCanBanLines] = useState<any[]>([]);
 
-  useEffect(() => { if (!month && months.length) setMonth(months[0]); }, [months, month]);
+  useEffect(() => { if (!month && months.length) setMonth(defaultCanBanMonth(months)); }, [months, month]);
 
   useEffect(() => {
     if (!month) return;
