@@ -244,14 +244,14 @@ export const AcceptanceDraftRow: React.FC<DraftRowProps> = React.memo(({
   return (
     <TableRow className="bg-amber-50/50 hover:bg-amber-50/80 border-b-2 border-amber-300 transition-colors">
       {/* STT */}
-      <TableCell className="text-center font-bold text-xs text-amber-700 bg-amber-100 md:sticky md:left-0 md:z-10">
+      <TableCell className="text-center font-bold text-xs text-amber-700 bg-amber-100 mh-nt-index lg:sticky lg:left-0 lg:z-10">
         <div className="flex items-center justify-center gap-1">
           <span className="text-[10px] font-mono font-black">+{index + 1}</span>
         </div>
       </TableCell>
 
       {/* Col A: THÁNG */}
-      <TableCell className="p-1 min-w-[110px] sticky left-0 z-10 bg-amber-50 shadow-[2px_0_6px_rgba(15,23,42,0.08)] md:left-16">
+      <TableCell className="p-1 mh-nt-month lg:sticky z-10 bg-amber-50 shadow-[2px_0_6px_rgba(15,23,42,0.08)] lg:left-16">
         <Select
           value={formatAcceptanceMonth(localDraft.month) || (monthsList && monthsList.length > 0 ? monthsList[0] : '')}
           onValueChange={(val) => setLocalDraft((prev: any) => clearStaleProject({ ...prev, month: val }, acceptanceChoicesFor({ ...prev, month: val }, nsLines, nsSupport, allUsers)))}
@@ -620,7 +620,7 @@ export const AcceptanceDraftRow: React.FC<DraftRowProps> = React.memo(({
       </TableCell>
 
       {/* THAO TÁC */}
-      <TableCell className="p-1 text-center md:sticky md:right-0 md:z-20 bg-amber-50 md:shadow-l">
+      <TableCell className="p-1 text-center lg:sticky lg:right-0 lg:z-20 bg-amber-50 lg:shadow-l">
         <div className="flex items-center justify-center gap-1">
           <Button
             size="sm"

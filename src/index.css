@@ -336,3 +336,41 @@
   table[data-mh-responsive] tbody tr.mh-group-row td:empty { display: none; }
   table[data-mh-responsive] tbody tr.mh-group-row td:not([data-label])::before { display: none; }
 }
+
+/* Match the desktop month offset (lg:left-16) even in auto-layout tables. */
+.mh-nt-index {
+  width: 4rem;
+  min-width: 4rem;
+  max-width: 4rem;
+}
+
+.mh-nt-month {
+  width: 96px;
+  min-width: 96px;
+  max-width: 96px;
+  overflow-wrap: anywhere;
+}
+
+.mh-nt-month,
+.mh-nt-month :is(div, label, span) {
+  white-space: normal;
+}
+
+.mh-nt-month :is(div, label, span, select, button, input:not([type="checkbox"])) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mh-nt-month > label {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.mh-nt-month :is(select, button, input:not([type="checkbox"])) {
+  width: 100%;
+}
+
+.mh-nt-month button {
+  padding-inline: 3px;
+  gap: 2px;
+}

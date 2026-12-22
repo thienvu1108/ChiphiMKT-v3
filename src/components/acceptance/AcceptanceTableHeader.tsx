@@ -56,7 +56,7 @@ export const AcceptanceTableHeader: React.FC<HeaderProps> = React.memo(({
       {/* Row 1: Group Headers & Master Columns */}
       <TableRow className="border-b border-[var(--mh-border-strong)]">
         {/* STT & Multi-select */}
-        <TableHead rowSpan={2} className="w-16 text-center font-black bg-[var(--mh-surface-2)] text-[var(--mh-text)] border-r border-[var(--mh-border-strong)] px-2 py-2 text-[11px] md:sticky md:left-0 md:z-30">
+        <TableHead rowSpan={2} className="text-center font-black bg-[var(--mh-surface-2)] text-[var(--mh-text)] border-r border-[var(--mh-border-strong)] px-2 py-2 text-[11px] mh-nt-index lg:sticky lg:left-0 lg:z-30">
           <div className="flex flex-col items-center justify-center gap-1">
             {canDelete && (
               <input
@@ -72,7 +72,7 @@ export const AcceptanceTableHeader: React.FC<HeaderProps> = React.memo(({
         </TableHead>
 
         {/* Col A: THÁNG */}
-        {renderSortableCell('month', 'THÁNG', 'w-28 bg-[#E8EEF8] text-[var(--mh-text)] border-[var(--mh-border-strong)] text-[11px] sticky left-0 z-30 shadow-[inset_-1px_0_0_#C9D4E5,2px_0_6px_rgba(15,23,42,0.08)] md:left-16')}
+        {renderSortableCell('month', 'THÁNG', 'mh-nt-month bg-[#E8EEF8] text-[var(--mh-text)] border-[var(--mh-border-strong)] text-[11px] lg:sticky z-30 shadow-[inset_-1px_0_0_#C9D4E5,2px_0_6px_rgba(15,23,42,0.08)] lg:left-16')}
 
         {/* Col: KHỐI */}
         {renderSortableCell('blockName', 'KHỐI', 'min-w-[120px] bg-[var(--mh-surface-2)] text-[var(--mh-text)] border-[var(--mh-border-strong)] text-[11px]')}
@@ -199,7 +199,7 @@ export const AcceptanceTableHeader: React.FC<HeaderProps> = React.memo(({
         {renderSortableCell('notes', 'GHI CHÚ', 'bg-yellow-100/90 text-yellow-950 border-yellow-300 min-w-[140px] text-[10px]')}
 
         {/* THAO TÁC */}
-        <TableHead rowSpan={2} className="w-32 text-center font-black uppercase md:sticky md:right-0 top-0 bg-[var(--mh-surface-2)] md:z-30 border-b border-[var(--mh-border-strong)] md:shadow-l text-[10px] text-[var(--mh-text)]">
+        <TableHead rowSpan={2} className="w-32 text-center font-black uppercase lg:sticky lg:right-0 top-0 bg-[var(--mh-surface-2)] lg:z-30 border-b border-[var(--mh-border-strong)] lg:shadow-l text-[10px] text-[var(--mh-text)]">
           THAO TÁC
         </TableHead>
       </TableRow>

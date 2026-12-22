@@ -318,12 +318,12 @@ export const AcceptanceRow: React.FC<RowProps> = React.memo(({
     return (
       <TableRow className="bg-indigo-50/40 border-y-2 border-indigo-300">
         {/* STT */}
-        <TableCell className="text-center font-bold text-xs text-indigo-700 bg-indigo-100 md:sticky md:left-0 md:z-10">
+        <TableCell className="text-center font-bold text-xs text-indigo-700 bg-indigo-100 mh-nt-index lg:sticky lg:left-0 lg:z-10">
           <span className="font-mono">{index + 1}</span>
         </TableCell>
 
         {/* Col A: THÁNG */}
-        <TableCell className="p-1 min-w-[110px] sticky left-0 z-10 bg-[#E8EEF8] shadow-[inset_-1px_0_0_#C9D4E5,2px_0_6px_rgba(15,23,42,0.08)] md:left-16">
+        <TableCell className="p-1 mh-nt-month lg:sticky z-10 bg-[#E8EEF8] shadow-[inset_-1px_0_0_#C9D4E5,2px_0_6px_rgba(15,23,42,0.08)] lg:left-16">
           <Select
             value={localEditState.month || (monthsList && monthsList.length > 0 ? monthsList[0] : '')}
             onValueChange={(val) => setLocalEditState((prev: any) => clearStaleProject({ ...prev, month: val }, acceptanceChoicesFor({ ...prev, month: val }, nsLines, nsSupport, allUsers)))}
@@ -604,7 +604,7 @@ export const AcceptanceRow: React.FC<RowProps> = React.memo(({
         </TableCell>
 
         {/* THAO TÁC */}
-        <TableCell className="p-1 text-center md:sticky md:right-0 md:z-20 bg-indigo-100 md:shadow-l">
+        <TableCell className="p-1 text-center lg:sticky lg:right-0 lg:z-20 bg-indigo-100 lg:shadow-l">
           <div className="flex items-center justify-center gap-1">
             <Button
               size="sm"
@@ -686,8 +686,8 @@ export const AcceptanceRow: React.FC<RowProps> = React.memo(({
         isSelected ? 'bg-indigo-50' : index % 2 === 0 ? 'bg-[var(--mh-surface)]' : 'bg-[var(--mh-surface-2)]'
       }`}
     >
-      {/* STT / Select — sticky only from md+ so mobile keeps scroll room */}
-      <TableCell className={`text-center font-medium text-xs text-[var(--mh-text-2)] md:sticky md:left-0 md:z-10 ${stickyBg} md:shadow-[2px_0_6px_rgba(15,23,42,0.06)]`}>
+      {/* STT / Select — sticky only from lg+ so mobile keeps scroll room */}
+      <TableCell className={`text-center font-medium text-xs text-[var(--mh-text-2)] mh-nt-index lg:sticky lg:left-0 lg:z-10 ${stickyBg} lg:shadow-[2px_0_6px_rgba(15,23,42,0.06)]`}>
         <div className="flex items-center justify-center gap-1.5">
           {canDelete && (
             <input
@@ -701,8 +701,8 @@ export const AcceptanceRow: React.FC<RowProps> = React.memo(({
         </div>
       </TableCell>
 
-      {/* Col A: THÁNG — sticky on all sizes (primary pin on mobile) */}
-      <TableCell className={`font-bold text-xs text-[var(--mh-text)] whitespace-nowrap sticky left-0 z-10 bg-[#E8EEF8] shadow-[inset_-1px_0_0_#C9D4E5,2px_0_6px_rgba(15,23,42,0.08)] md:left-16`}>
+      {/* Col A: THÁNG — sticky only from lg+ */}
+      <TableCell className={`font-bold text-xs text-[var(--mh-text)] mh-nt-month lg:sticky z-10 bg-[#E8EEF8] shadow-[inset_-1px_0_0_#C9D4E5,2px_0_6px_rgba(15,23,42,0.08)] lg:left-16`}>
         <Badge variant="outline" className="bg-[var(--mh-surface-2)]/80 text-[var(--mh-text)] border-[var(--mh-border)] font-bold text-[11px] px-1.5 py-0.5">
           {formatAcceptanceMonth(item.month) || item.month || '-'}
         </Badge>
@@ -967,7 +967,7 @@ export const AcceptanceRow: React.FC<RowProps> = React.memo(({
       </TableCell>
 
       {/* THAO TÁC */}
-      <TableCell className={`text-center md:sticky md:right-0 md:z-20 ${stickyBg} group-hover:bg-[var(--mh-surface-2)] md:shadow-l`}>
+      <TableCell className={`text-center lg:sticky lg:right-0 lg:z-20 ${stickyBg} group-hover:bg-[var(--mh-surface-2)] lg:shadow-l`}>
         <div className="flex items-center justify-center gap-1">
           {canEdit && (
             <Button
