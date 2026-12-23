@@ -1,6 +1,9 @@
+import { formatVnPhone } from '../../lib/vnext/phone';
+import { saveMyPhone, myContact, lookupHr, matchSelf } from './hrApi';
+import { normalizeEmployeeCode, EMPLOYEE_CODE_RE } from '../../lib/vnext/employeeCode';
 import { NameReqButton } from './nameRequest';
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, doc, onSnapshot, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, runTransaction, onSnapshot, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { Card, Btn, Badge, Field, Select, Input, Modal, Empty, useToast, vnTime, SearchSelect, Overlay } from './ui';
 import { type VCtx, isAdm, vnCan, gdkdTeams, teamName, blockName, blockOfTeam, teamsOfBlock, userName, notifyUser } from './ctx';
 import { asArr } from './ctx';
@@ -36,6 +39,34 @@ export function RequestForm({ c, kind, initial, onDone, onDeptChange }: { c: VCt
   const [alsoTeam, setAlsoTeam] = useState('');
   const [boUnit, setBoUnit] = useState<BoUnit | ''>((initial?.boUnit as any) || '');
   const [name, setName] = useState(initial?.name || c.name || '');
+  const [employeeCode, setEmployeeCode] = useState(initial?.employeeCode || '');
+  const [manualPhone, setManualPhone] = useState<string>();
+  const [savedPhone, setSavedPhone] = useState('');
+  const [hrPhone, setHrPhone] = useState('');
+  const phone = manualPhone ?? formatVnPhone(savedPhone || hrPhone);
+  useEffect(() => {
+    let active = true;
+    if (kind === 'onboarding') void myContact().then(r => { if (active) setSavedPhone(r.phone); }).catch(() => {});
+    return () => { active = false; };
+  }, [kind, c.uid]);
+  const [hint, setHint] = useState('');
+  useEffect(() => {
+    setHint(''); setHrPhone('');
+    const code = normalizeEmployeeCode(employeeCode);
+    if (!EMPLOYEE_CODE_RE.test(code)) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      lookupHr(code, true, kind === 'onboarding').then(hr => {
+        if (!active) return;
+        setHrPhone(hr.phone || '');
+        if (hr.ok && !hr.hasAccount) {
+          setName(prev => prev.trim() ? prev : hr.name);
+          setHint('Khớp nhân sự: ' + hr.name + (dept === 'kd' ? ' · CCCD ' + hr.maskedCccd + ' sẽ điền sẵn ở Bước 2 nếu thông tin khớp.' : ''));
+        } else if (hr.hasAccount || hr.error === 'retired') setHint(hr.hasAccount ? 'Mã đã có tài khoản' : 'Mã NV đã nghỉ việc');
+      }).catch(() => {});
+    }, 350);
+    return () => { active = false; clearTimeout(timer); };
+  }, [employeeCode, dept, kind]);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const teamsHere = useMemo(() => (blockId ? teamsOfBlock(c, blockId).filter(isTeamActive) : []), [c.teams, blockId]);
@@ -45,16 +76,22 @@ export function RequestForm({ c, kind, initial, onDone, onDeptChange }: { c: VCt
     const b = c.blocks.find((x) => x.id === blockId);
     const t = c.teams.find((x) => x.id === teamId);
     const r: any = { uid: c.uid, email: c.email, name: name.trim(), kind, dept, position, status: 'pending', createdAt: nowIso() };
+    if (employeeCode.trim()) r.employeeCode = normalizeEmployeeCode(employeeCode);
     if (dept === 'kd') { r.blockId = blockId; r.blockCode = b?.blockCode || ''; }
     if (position && positionNeedsTeam(position as Position) && t) { r.teamId = t.id; r.teamName = t.name || ''; r.teamCode = t.teamCode || ''; }
     if (dept === 'bo') r.boUnit = boUnit;
     if (position === 'gd_khoi' && alsoTeam) { const at = c.teams.find((x) => x.id === alsoTeam); r.alsoGdkdTeamId = alsoTeam; r.alsoGdkdTeamName = at?.name || ''; }
     if (kind === 'transfer') { r.fromTeamId = c.teamId; r.fromBlockId = blockOfTeam(c, c.teamId) || ''; }
     if (note.trim()) r.note = note.trim().slice(0, 500);
-    const err = validateRequest(r);
+    const err = validateRequest({ ...r, phone });
     if (err) return toast(err);
     setBusy(true);
-    try { await setDoc(doc(c.db, ACCESS_REQUESTS, c.uid), r); toast('Đã gửi yêu cầu'); onDone?.(); }
+    try {
+      if (kind === 'onboarding') await saveMyPhone(phone, 'onboarding');
+      await setDoc(doc(c.db, ACCESS_REQUESTS, c.uid), r);
+      toast('Đã gửi yêu cầu');
+      onDone?.();
+    }
     catch (e: any) { toast('Không gửi được: ' + (e?.code || e?.message)); }
     finally { setBusy(false); }
   }
@@ -108,6 +145,13 @@ export function RequestForm({ c, kind, initial, onDone, onDeptChange }: { c: VCt
           <p className="text-[12px] text-[var(--mh-text-2)]">Chọn đơn vị bạn trực thuộc.</p>
         </Field>
       )}
+      {kind === 'onboarding' && <Field label="Mã nhân viên *">
+        <Input value={employeeCode} placeholder="MH1234" onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEmployeeCode(e.target.value.toUpperCase())} />
+        {hint && <p className="rounded bg-[var(--mh-surface-2)] p-2 text-sm">{hint}</p>}
+      </Field>}
+      {kind === 'onboarding' && <Field label="Số điện thoại *">
+        <Input type="tel" autoComplete="tel" placeholder="0912 345 678" value={phone} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setManualPhone(e.target.value)} />
+      </Field>}
       <Field label="Họ tên"><Input value={name} onChange={(e: any) => setName(e.target.value)} data-testid="vn-name" /><p className="text-[12px] text-[var(--mh-text-2)]">Nhập họ tên đầy đủ có dấu.</p></Field>
       <Field label="Ghi chú (không bắt buộc)"><Input value={note} onChange={(e: any) => setNote(e.target.value)} /><p className="text-[12px] text-[var(--mh-text-2)]">Bổ sung thông tin để người duyệt xác nhận (có thể bỏ trống).</p></Field>
       {position && <div className="text-[12px] text-[var(--mh-text-2)]">Người duyệt: <b>{APPROVER_HINT[position as Position]}</b></div>}
@@ -129,9 +173,18 @@ export function OnboardingGate({ c }: { c: VCtx }) {
   const [edit, setEdit] = useState(false);
   const [selectedDept, setSelectedDept] = useState('');
   const k = useMyKyc(c);
-  if (r === undefined) return <Card className="p-4" data-testid="vn-onboarding-gate"><div className="text-[13px] text-[var(--mh-text-2)]">Đang tải đăng ký tài khoản…</div></Card>;
   const pending = r && r.status === 'pending' && r.kind === 'onboarding';
   const kycStep = !!pending && onboardingNeedsKyc(r?.dept) && !edit && k !== undefined && !isKycComplete(k);
+  useEffect(() => {
+    const code = r?.employeeCode;
+    if (!pending || edit || !code || k === undefined) return;
+    let active = true;
+    void matchSelf('preview', 'onboarding', code).then(m => {
+      if (active && !m.codeTaken && (m.verified || m.conflict)) return matchSelf('apply', 'onboarding', code);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [pending, edit, r?.employeeCode, k === undefined]);
+  if (r === undefined) return <Card className="p-4" data-testid="vn-onboarding-gate"><div className="text-[13px] text-[var(--mh-text-2)]">Đang tải đăng ký tài khoản…</div></Card>;
   const steps = (cur: 1 | 2) => <SignupSteps cur={cur} dept={pending && !edit ? r?.dept : selectedDept} />;
   if (kycStep) return (
     <Overlay className="bg-[var(--mh-text)]/60 flex items-center justify-center p-3" testId="vn-onboarding-modal" zClass="z-[1200]">
@@ -233,19 +286,30 @@ export function ApprovalsPanel({ c, filter }: { c: VCtx; filter?: (r: AccessRequ
     if (!v.ok) return toast(v.reason || 'Không có quyền duyệt');
     setBusy(r.uid);
     try {
-      const b = writeBatch(c.db);
-      const t = nowIso();
-      b.update(doc(c.db, ACCESS_REQUESTS, r.uid), { status: 'approved', decidedBy: c.uid, decidedByName: c.name, decidedAt: t });
-      const cur = c.users.find((u) => (u.uid || u.id) === r.uid);
-      b.update(doc(c.db, 'users', r.uid), approvalUserPatch(r, cur?.role, c.uid, t));
-      const also = (r as any).alsoGdkdTeamId ? c.teams.find((t) => t.id === (r as any).alsoGdkdTeamId) : null;
-      if (r.position === 'gd_khoi' && also && !asArr(also.gdkdUids).includes(r.uid)) {
-        if (gdkdCount(also, c.users) >= 4) throw new Error(`Phòng ${also.name} đã đủ 4 GĐKD — duyệt GĐK không kèm kiêm GĐKD hoặc gỡ bớt GĐKD`);
-        b.update(doc(c.db, 'teams', also.id), { gdkdUids: [...asArr(also.gdkdUids), r.uid], updatedAt: t });
-      }
-      if (r.position === 'gdkd' && team && !asArr(team.gdkdUids).includes(r.uid))
-        b.update(doc(c.db, 'teams', team.id), { gdkdUids: [...(team.gdkdUids || []), r.uid], gdkdApprovedUid: r.uid, updatedAt: t });
-      await b.commit();
+      await runTransaction(c.db, async b => {
+        const t = nowIso();
+        const cur = c.users.find((u) => (u.uid || u.id) === r.uid);
+        const patch = approvalUserPatch(r, cur?.role, c.uid, t);
+        const code = normalizeEmployeeCode(r.employeeCode);
+        if (r.kind === 'onboarding' && EMPLOYEE_CODE_RE.test(code)) {
+          const userRef = doc(c.db, 'users', r.uid), codeRef = doc(c.db, 'employeeCodes', code);
+          const [user, owner] = await Promise.all([b.get(userRef), b.get(codeRef)]);
+          if (owner.exists() && owner.data().uid !== r.uid) throw new Error('Mã NV đã có tài khoản khác');
+          if (!user.data()?.employeeCode || user.data()?.employeeCode === code) {
+            if (!user.data()?.employeeCode) patch.employeeCode = code;
+            if (!owner.exists()) b.set(codeRef, { uid: r.uid, by: c.uid, source: 'onboarding', at: t });
+          }
+        }
+        b.update(doc(c.db, ACCESS_REQUESTS, r.uid), { status: 'approved', decidedBy: c.uid, decidedByName: c.name, decidedAt: t });
+        b.update(doc(c.db, 'users', r.uid), patch);
+        const also = (r as any).alsoGdkdTeamId ? c.teams.find((t) => t.id === (r as any).alsoGdkdTeamId) : null;
+        if (r.position === 'gd_khoi' && also && !asArr(also.gdkdUids).includes(r.uid)) {
+          if (gdkdCount(also, c.users) >= 4) throw new Error(`Phòng ${also.name} đã đủ 4 GĐKD — duyệt GĐK không kèm kiêm GĐKD hoặc gỡ bớt GĐKD`);
+          b.update(doc(c.db, 'teams', also.id), { gdkdUids: [...asArr(also.gdkdUids), r.uid], updatedAt: t });
+        }
+        if (r.position === 'gdkd' && team && !asArr(team.gdkdUids).includes(r.uid))
+          b.update(doc(c.db, 'teams', team.id), { gdkdUids: [...(team.gdkdUids || []), r.uid], gdkdApprovedUid: r.uid, updatedAt: t });
+      });
       await notifyUser(c, { uid: r.uid, email: r.email }, 'Yêu cầu đã được duyệt', `${posLabel(r.position)}${r.teamId ? ' · ' + teamName(c, r.teamId) : ''}`).catch(() => {});
       toast('Đã duyệt');
     } catch (e: any) { toast('Không duyệt được: ' + (e?.code || e?.message)); }

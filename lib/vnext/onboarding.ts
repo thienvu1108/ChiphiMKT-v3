@@ -1,3 +1,5 @@
+import { validateVnPhone } from './phone.js';
+import { validateEmployeeCode } from './employeeCode.js';
 /**
  * v-next: Đăng ký tài khoản lần đầu, duyệt chức vụ/Phòng, xin chuyển Phòng/Khối.
  * Logic thuần (không Firebase) — UI và test dùng chung; firestore.rules kiểm tra lại cùng các điều kiện.
@@ -30,6 +32,7 @@ export const APPROVER_HINT: Record<Position, string> = {
 };
 
 export type AccessRequest = {
+  employeeCode?: string;
   id?: string;
   uid: string; email: string; name: string;
   kind: 'onboarding' | 'transfer';
@@ -83,7 +86,7 @@ export function roleForPosition(p: Position, currentRole?: unknown): string {
   return ['gd_khoi', 'tro_ly_khoi', 'gdkd'].includes(normalizeRoleKey(r)) ? 'user' : r;
 }
 
-export function validateRequest(r: Partial<AccessRequest>): string | null {
+export function validateRequest(r: Partial<AccessRequest> & { phone?: string }): string | null {
   if (!r.dept) return 'Chọn bộ phận';
   if (!r.position) return 'Chọn chức vụ';
   if (r.dept === 'kd' && !KD_POSITIONS.includes(r.position)) return 'Chức vụ không hợp lệ';
@@ -91,6 +94,9 @@ export function validateRequest(r: Partial<AccessRequest>): string | null {
   if (r.dept === 'kd' && !r.blockId) return 'Chọn Khối';
   if (positionNeedsTeam(r.position) && !r.teamId) return 'Chọn Phòng Kinh doanh';
   if (r.dept === 'bo' && !r.boUnit) return 'Chọn Ban KD hoặc Phòng Digital';
+  if (r.kind === 'onboarding' && !r.employeeCode?.trim()) return 'Nhập Mã nhân viên';
+  if (r.employeeCode?.trim() && validateEmployeeCode(r.employeeCode)) return validateEmployeeCode(r.employeeCode);
+  if (r.kind === 'onboarding' && validateVnPhone(r.phone)) return validateVnPhone(r.phone);
   if (!String(r.name || '').trim()) return 'Nhập họ tên';
   return null;
 }

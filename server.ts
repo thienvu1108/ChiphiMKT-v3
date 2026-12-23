@@ -1,3 +1,4 @@
+import hrHandler from './api/hr/[action].js';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
@@ -102,6 +103,7 @@ async function startServer() {
   const PORT = 3000;
 
   app.use(express.json({ limit: '50mb' }));
+  app.post('/api/hr/:action', (req, res) => hrHandler({ method: req.method, headers: req.headers, body: req.body, query: { action: req.params.action } }, res));
   app.post('/api/ns-sync/:action', (req, res) => handleNsSync(req.params.action, req, res));
   app.use(session({
     secret: process.env.SESSION_SECRET || 'mayhomes-secret',

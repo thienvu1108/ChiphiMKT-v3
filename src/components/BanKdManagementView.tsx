@@ -509,7 +509,7 @@ export const BanKdManagementView: React.FC<BanKdManagementViewProps> = ({
       return;
     }
 
-    const lineById = new Map(nsBanLines.map((l: any) => [l.id, l]));
+    const lineById = new Map<string, Parameters<typeof effectiveBanStatus>[0]>(nsBanLines.map(l => [l.id, l]));
     const rows = filteredBanBudgets.map((b, idx) => {
       const ids: string[] = b.lineIds || [];
       const banLabels = ids.map((id) => {

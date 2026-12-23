@@ -6,6 +6,12 @@ const hasCode = { uid: 'u1', role: 'user', fullName: 'A', employeeCode: 'MH1234'
 const req = { uid: 'u1', by: 'admin' };
 
 describe('profileGateNeeds', () => {
+  it('chỉ yêu cầu SĐT sau khi tải xong, kể cả BO', () => {
+    const base = { profile: { ...hasCode, vnOnboarding: { dept: 'bo' } }, nameReq: null };
+    expect(profileGateNeeds(base).any).toBe(false);
+    expect(profileGateNeeds({ ...base, phone: '' })).toMatchObject({ needPhone: true, any: true });
+    expect(profileGateNeeds({ ...base, phone: '0912345678' }).any).toBe(false);
+  });
   it('4 tổ hợp', () => {
     expect(profileGateNeeds({ nameReq: null, profile: hasCode })).toEqual({ needName: false, needCode: false, any: false });
     expect(profileGateNeeds({ nameReq: req, profile: hasCode })).toEqual({ needName: true, needCode: false, any: true });

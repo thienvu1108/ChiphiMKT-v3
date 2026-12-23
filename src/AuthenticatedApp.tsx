@@ -200,6 +200,9 @@ import { db as vnDb, FIRESTORE_DB_ID, STAGING_FAKE_NOW } from './firebase';
 import { isStagingDb } from './vnext/dbTarget';
 import { buildCtx, vnCan, type VCtx } from './vnext/ctx';
 import { KycGate, KycSelfDialog, KycAdminPanel } from './vnext/KycViews';
+import { hrApi, myContact, saveMyPhone } from './vnext/hrApi';
+import { formatVnPhone, normalizeVnPhone, validateVnPhone } from '../lib/vnext/phone';
+import { canViewHrDirectory, canManageHrDirectory } from '../lib/vnext/hrStaff';
 import { ProfileUpdateGate } from './vnext/ProfileUpdateGate';
 import { needsEmployeeCode } from '../lib/vnext/employeeCode';
 import { NameReqButton, NameReqBulkBar, useNameReqMap, nameReqUidOf } from './vnext/nameRequest';
@@ -239,7 +242,7 @@ const VnAdminBudgetPage = lazyRetry(() => VnPages().then((m) => ({ default: m.Ad
 const VnKhoi = lazyRetry(() => VnPages().then((m) => ({ default: m.KhoiVNext })));
 const VnOverviewTab = lazyRetry(() => import('./vnext/OverviewTab').then((m) => ({ default: m.OverviewTab })));
 const VnKhoiMembers = lazyRetry(() => import('./vnext/RenameUser').then((m) => ({ default: m.KhoiMembers })));
-const VnEmpCodeReconcile = lazyRetry(() => import('./vnext/EmpCodeReconcile').then((m) => ({ default: m.EmpCodeReconcile })));
+const HrDirectoryPanel = lazyRetry(() => import('./vnext/HrDirectoryPanel').then((m) => ({ default: m.HrDirectoryPanel })));
 const VnRenameUserButton = lazyRetry(() => import('./vnext/RenameUser').then((m) => ({ default: m.RenameUserButton })));
 const VnSelfRenameDialog = lazyRetry(() => import('./vnext/RenameUser').then((m) => ({ default: m.SelfRenameDialog })));
 const VnBanReport = lazyRetry(() => VnPages().then((m) => ({ default: m.BanReport })));
@@ -1755,7 +1758,8 @@ export default function AuthenticatedApp() {
   const [userSearch, setUserSearch] = useState('');
   const [nameReqFilter, setNameReqFilter] = useState<'all' | 'pending'>('all');
   const [empCodeFilter, setEmpCodeFilter] = useState('');
-  const [showEmpRecon, setShowEmpRecon] = useState(false);
+  const [userSection, setUserSection] = useState<'accounts' | 'hr' | 'reconcile'>('accounts');
+  const [hrPending, setHrPending] = useState(0);
   const [nameReqSelected, setNameReqSelected] = useState<string[]>([]);
   const [showDuplicateUsers, setShowDuplicateUsers] = useState(false);
   const [isProvisionUserOpen, setIsProvisionUserOpen] = useState(false);
@@ -4037,8 +4041,10 @@ export default function AuthenticatedApp() {
       items.push({ value: 'projects', label: 'Dự án · Ban KD · Team', icon: Building2, group: 'catalog', isAdminLink: true, adminSubTab: 'projects', visible: true });
     }
     const canSystem = isAdmin || isSuperAdmin || hasPermission('admin.users.view') || hasPermission('admin.permissions.edit');
-    if (canSystem) {
+    if (canSystem || isMod || isAccountant) {
       items.push({ value: 'users', label: 'Users', icon: Users, group: 'system', isAdminLink: true, adminSubTab: 'users', visible: true });
+    }
+    if (canSystem && !isMod) {
       items.push({ value: 'permissions', label: 'Phân quyền', icon: ShieldCheck, group: 'system', isAdminLink: true, adminSubTab: 'permissions', visible: true });
       items.push({ value: 'settings', label: 'Cài đặt & Nhật ký', icon: Settings, group: 'system', isAdminLink: true, adminSubTab: 'settings', visible: true });
     }
@@ -4055,7 +4061,7 @@ export default function AuthenticatedApp() {
     // GĐKD: chỉ các màn trong menu riêng (không có link quản trị / danh mục / ngân sách toàn hệ thống).
     if (isGDKD && !isAdmin && !isSuperAdmin) return items.filter(Boolean).filter((i: any) => !i.isAdminLink && !i.adminSubTab);
     return lockedScreen ? items.filter(Boolean).filter((i: any) => !i.isAdminLink && !i.adminSubTab && lockedAllows(i.value)) : items.filter(Boolean);
-  }, [isGDKD, menuItems, lockedScreen, lockedAllows, effectiveRoleKey, isAdmin, isSuperAdmin, isAccountant, isInternalStaff, hasPermission, canViewReciprocalBudget, canViewBlockBudget]);
+  }, [isGDKD, menuItems, lockedScreen, lockedAllows, effectiveRoleKey, isAdmin, isSuperAdmin, isAccountant, isMod, isInternalStaff, hasPermission, canViewReciprocalBudget, canViewBlockBudget]);
 
   // Role-locked screen guard: as soon as the role is known, any other screen → the locked one
   // (covers in-page setActiveTab calls; URL changes are handled by useAppRouteSync).
@@ -7319,7 +7325,49 @@ export default function AuthenticatedApp() {
   const pickableUsers = useMemo(() => buildUserListRows(allUsers, false), [allUsers]);
   const userListRows = useMemo(() => buildUserListRows(allUsers, showDuplicateUsers), [allUsers, showDuplicateUsers]);
   // Perf: normalize searchable text once; filter on debounced query; render in pages of 50 (each row has many pickers).
+  const viewPhones = canViewHrDirectory(vctx.role);
+  const managePhones = canManageHrDirectory(vctx.role);
+  const [phones, setPhones] = useState<Record<string, string>>();
+  const [missingPhone, setMissingPhone] = useState(false);
+  const [phoneDraft, setPhoneDraft] = useState<{ targetUid?: string; name: string; value: string }>();
+  const [phoneBusy, setPhoneBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setPhones(undefined);
+    if (viewPhones && activeTab === 'admin' && adminSubTab === 'users') {
+      void hrApi<{ phones: Record<string, string> }>('contacts-list')
+        .then(r => { if (active) setPhones(r.phones); })
+        .catch(() => { if (active) toast.error('Không tải được danh sách SĐT'); });
+    }
+    return () => { active = false; };
+  }, [viewPhones, activeTab, adminSubTab, vctx.uid]);
+  async function openMyPhone() {
+    try {
+      const { phone } = await myContact();
+      setPhoneDraft({ name: 'của tôi', value: formatVnPhone(phone) });
+    } catch (e: any) { toast.error(e.message); }
+  }
+  async function submitPhone() {
+    if (!phoneDraft || phoneBusy) return;
+    const { targetUid, value } = phoneDraft;
+    const error = validateVnPhone(value);
+    if (error && (!targetUid || value.trim())) return toast.error(error);
+    setPhoneBusy(true);
+    try {
+      const result = targetUid
+        ? await hrApi<{ phone: string }>('admin-set-phone', { targetUid, phone: value })
+        : await saveMyPhone(value, 'account');
+      setPhones(prev => prev && { ...prev, [targetUid || vctx.uid]: result.phone });
+      setPhoneDraft(undefined);
+      toast.success('Đã cập nhật số điện thoại');
+    } catch (e: any) { toast.error(e.message); }
+    finally { setPhoneBusy(false); }
+  }
   const userRowsIndexed = useMemo(() => userListRows.map((u: any) => ({ u, n: normVi(`${u.email || ''} ${u.fullName || ''} ${u.displayName || ''} ${u.teamName || ''} ${u.id || ''} ${u.employeeCode || ''}`) })), [userListRows]);
+  useEffect(() => {
+    if (activeTab !== 'admin' || adminSubTab !== 'users' || !(isAdmin || isSuperAdmin || isAccountant || isMod)) return;
+    return onSnapshot(query(collection(vctx.db, 'hrConflicts'), where('status', '==', 'pending')), snap => setHrPending(snap.size), () => setHrPending(0));
+  }, [activeTab, adminSubTab, vctx.db, isAdmin, isSuperAdmin, isMod, isAccountant]);
   const nameReqMap = useNameReqMap(vctx, !!(isAdmin || isSuperAdmin) && adminSubTab === 'users');
   const coreIdxUsers = useCoreTeamIndex(vctx, !!(isAdmin || isSuperAdmin) && adminSubTab === 'users');
   const empCodeCounts = useMemo(() => {
@@ -7328,16 +7376,18 @@ export default function AuthenticatedApp() {
     return o;
   }, [userListRows, coreIdxUsers.index]);
   const userTableRows = useMemo(() => {
+    const queryPhone = normalizeVnPhone(userSearch);
     const ws = normVi(userSearch).split(' ').filter(Boolean);
-    let rows = (ws.length ? userRowsIndexed.filter((r) => ws.every((w) => r.n.includes(w))) : userRowsIndexed).map((r) => r.u);
+    let rows = (ws.length ? userRowsIndexed.filter((r) => ws.every((w) => r.n.includes(w)) || (viewPhones && queryPhone && phones?.[r.u.id]?.includes(queryPhone))) : userRowsIndexed).map((r) => r.u);
     if (nameReqFilter === 'pending') {
       rows = rows.filter((u: any) => !!nameReqMap[nameReqUidOf(u)]);
     }
+    if (viewPhones && phones && missingPhone) rows = rows.filter(u => !phones[u.id]);
     if (empCodeFilter) rows = rows.filter((u: any) => employeeCodeListFilter(u, coreIdxUsers.index, empCodeFilter));
     return rows;
-  }, [userRowsIndexed, userSearch, nameReqFilter, nameReqMap, empCodeFilter, coreIdxUsers.index]);
+  }, [userRowsIndexed, phones, viewPhones, missingPhone, userSearch, nameReqFilter, nameReqMap, empCodeFilter, coreIdxUsers.index]);
   const [userRowLimit, setUserRowLimit] = useState(50);
-  useEffect(() => { setUserRowLimit(50); setNameReqSelected([]); }, [userSearch, nameReqFilter, empCodeFilter]);
+  useEffect(() => { setUserRowLimit(50); setNameReqSelected([]); }, [userSearch, nameReqFilter, empCodeFilter, missingPhone]);
   const duplicateEmailCount = useMemo(() => pickableUsers.filter(u => u._dupCount > 1).length, [pickableUsers]);
   // Cảnh báo cho Admin: cùng họ tên nhiều email (vai trò khác nhau), GĐKD chưa đăng nhập web mới (id không phải UID đăng nhập), hồ sơ cần xem lại vai trò.
   const userIdentityWarnings = useMemo(() => {
@@ -12973,6 +13023,7 @@ export default function AuthenticatedApp() {
           </div>
           {l.hint && <div className="xl:hidden text-[10px] text-[#B45309] whitespace-normal">{l.hint}</div>}
         </div>); })() : undefined}
+      onPhoneSelf={openMyPhone}
       onRenameSelf={userProfile && (vctx.role === 'super_admin' || vnCan(vctx, 'vn.users.rename_self')) ? () => setSelfRenameOpen(true) : undefined}
       onOpenKyc={userProfile && !vnGate ? () => setKycOpen(true) : undefined}
       screenTitle={getActiveTabLabel(activeTab) || 'ChiphiMKT'}
@@ -12991,6 +13042,15 @@ export default function AuthenticatedApp() {
       {!vnGate && !!userProfile && <VnErrorBoundary><React.Suspense fallback={null}><VnMktAnnouncementPopup hold={weeklyHold} onDetail={() => vnGo('/thong-tin-ho-tro')} /></React.Suspense></VnErrorBoundary>}
       {!vnGate && !!userProfile && activeTab !== 'vn-home' && activeTab !== 'vn-locks' && <VnErrorBoundary><div className="mb-3"><LockBanner c={vctx} /></div></VnErrorBoundary>}
       {kycOpen && <VnErrorBoundary><KycSelfDialog c={vctx} open={kycOpen} onClose={() => setKycOpen(false)} /></VnErrorBoundary>}
+      {phoneDraft && <Dialog open onOpenChange={open => { if (!open && !phoneBusy) setPhoneDraft(undefined); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogTitle>Số điện thoại {phoneDraft.name}</DialogTitle>
+          <Input type="tel" aria-label="Số điện thoại" placeholder="0912 345 678" value={phoneDraft.value}
+            onChange={e => setPhoneDraft({ ...phoneDraft, value: e.target.value })} />
+          {phoneDraft.targetUid && <p className="text-sm">Để trống để xóa số điện thoại.</p>}
+          <Button disabled={phoneBusy} onClick={submitPhone}>{phoneBusy ? 'Đang lưu…' : 'Lưu số điện thoại'}</Button>
+        </DialogContent>
+      </Dialog>}
       {selfRenameOpen && userProfile && <VnErrorBoundary><React.Suspense fallback={null}><VnSelfRenameDialog c={vctx} profile={userProfile} open={selfRenameOpen} onClose={() => setSelfRenameOpen(false)} onDone={(n: string) => { setUserProfile((prev: any) => ({ ...(prev || {}), fullName: n, displayName: n })); if (auth.currentUser) updateProfile(auth.currentUser, { displayName: n }).catch(() => {}); }} /></React.Suspense></VnErrorBoundary>}
       {bootstrapError && (
         <div
@@ -13297,7 +13357,7 @@ export default function AuthenticatedApp() {
                       </>
                     )}
 
-                    {(isAdmin || isAccountant) && (
+                    {(isAdmin || isSuperAdmin || isAccountant || isMod) && (
                       <>
                         <button
                           onClick={() => { setActiveTab('admin'); setAdminSubTab('users'); setIsMobileMenuOpen(false); }}
@@ -13309,6 +13369,10 @@ export default function AuthenticatedApp() {
                           <UserCircle className="w-3.5 h-3.5 shrink-0" />
                           <span>Quản lý Thành viên</span>
                         </button>
+                      </>
+                    )}
+                    {(isAdmin || isAccountant) && (
+                      <>
 
                         <button
                           onClick={() => { setActiveTab('admin'); setAdminSubTab('settings'); setIsMobileMenuOpen(false); }}
@@ -13788,7 +13852,7 @@ export default function AuthenticatedApp() {
 
                   <div className="h-6 w-px bg-[var(--mh-border)] mx-1" />
 
-                  {(isAdmin || isAccountant) && (
+                  {(isAdmin || isSuperAdmin || isAccountant || isMod) && (
                     <>
                       <Button 
                         variant={adminSubTab === 'users' ? 'secondary' : 'ghost'} 
@@ -13798,6 +13862,10 @@ export default function AuthenticatedApp() {
                       >
                         <UserCircle className="mr-2 h-4 w-4" /> Users
                       </Button>
+                      </>
+                    )}
+                    {(isAdmin || isAccountant) && (
+                      <>
                       <Button 
                         variant={adminSubTab === 'settings' ? 'secondary' : 'ghost'} 
                         size="sm"
@@ -19249,13 +19317,19 @@ export default function AuthenticatedApp() {
                   )}
                 </TabsContent>
 
-                {(isAdmin || isAccountant) && (
+                {(isAdmin || isSuperAdmin || isAccountant || isMod) && (
                 <TabsContent value="users" className="space-y-6">
   {adminSubTab === 'users' && (
     <>
-                  {showEmpRecon && (isAdmin || isSuperAdmin) && (
-                    <VnErrorBoundary><React.Suspense fallback={null}><VnEmpCodeReconcile c={vctx} users={allUsers} onClose={() => setShowEmpRecon(false)} /></React.Suspense></VnErrorBoundary>
-                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {!isMod && <Button variant={userSection === 'accounts' ? 'default' : 'outline'} onClick={() => setUserSection('accounts')}>Tài khoản người dùng</Button>}
+                    <Button variant={isMod || userSection !== 'accounts' ? 'default' : 'outline'} onClick={() => setUserSection('hr')}>
+                      Quản lý nhân sự {hrPending > 0 && <span className="ml-2 rounded-full bg-[var(--mh-err)] px-2 text-white">{hrPending}</span>}
+                    </Button>
+                  </div>
+                  {isMod || userSection !== 'accounts' ? (
+                    <VnErrorBoundary><React.Suspense fallback={null}><HrDirectoryPanel key={userSection} c={vctx} reconcile={userSection === 'reconcile'} /></React.Suspense></VnErrorBoundary>
+                  ) : <>
                   <VnErrorBoundary><KycAdminPanel c={vctx} /></VnErrorBoundary>
                   <Card className="border-none shadow-sm">
                     <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -19363,7 +19437,7 @@ export default function AuthenticatedApp() {
                       <div className="relative w-full md:w-64 order-first md:order-none">
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--mh-text-3)]" />
                         <DebouncedInput 
-                          placeholder="Tìm tên, email, Mã NV..." debounce={200} 
+                          placeholder={viewPhones ? 'Tìm tên, email, Mã NV, SĐT…' : 'Tìm tên, email, Mã NV…'} debounce={200}
                           className="pl-10 h-10 md:h-9 w-full"
                           value={userSearch}
                           onChange={setUserSearch}
@@ -19380,6 +19454,7 @@ export default function AuthenticatedApp() {
                       )}
                       {(isAdmin || isSuperAdmin) && (
                         <>
+                          {viewPhones && <label className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={!phones} checked={missingPhone} onChange={e => setMissingPhone(e.target.checked)} />Chưa có SĐT</label>}
                           <select value={empCodeFilter} onChange={(e) => setEmpCodeFilter(e.target.value)} disabled={coreIdxUsers.error && ['core', 'outside'].includes(empCodeFilter)}
                             className="h-10 md:h-9 w-[150px] rounded-lg border border-[var(--mh-border)] bg-[var(--mh-surface)] px-2 text-xs" data-testid="vn-users-empcode-filter" aria-label="Lọc theo Mã NV">
                             <option value="">Mã NV: Tất cả</option>
@@ -19390,7 +19465,7 @@ export default function AuthenticatedApp() {
                             <option value="self">Tự khai ({empCodeCounts.self})</option>
                             <option value="conflict">Lệch CCCD ({empCodeCounts.conflict})</option>
                           </select>
-                          <Button variant="outline" size="sm" className="h-10 md:h-9 text-xs" onClick={() => setShowEmpRecon(true)} data-testid="vn-users-empcode-reconcile">Đối chiếu Mã NV</Button>
+                          <Button variant="outline" size="sm" className="h-10 md:h-9 text-xs" onClick={() => setUserSection('reconcile')} data-testid="vn-users-empcode-reconcile">Đối chiếu Mã NV</Button>
                         </>
                       )}
                       </div>
@@ -19416,6 +19491,7 @@ export default function AuthenticatedApp() {
                               {(isAdmin || isSuperAdmin) && <TableHead className="w-10 bg-[var(--mh-surface-2)]"></TableHead>}
                               <TableHead className="md:sticky md:left-0 md:z-10 bg-[var(--mh-surface-2)] min-w-[160px]">Người dùng</TableHead>
                               <TableHead className="hidden md:table-cell">Mã NV</TableHead>
+                              {viewPhones && <TableHead>SĐT</TableHead>}
                               <TableHead>Vai trò</TableHead>
                               <TableHead>Team (Phòng KD)</TableHead>
                               <TableHead>Dự án gán (cho Mod)</TableHead>
@@ -19465,6 +19541,11 @@ export default function AuthenticatedApp() {
                                   </div>
                                 </TableCell>
                                 <TableCell className="hidden md:table-cell"><EmpCodeCell user={u} index={coreIdxUsers.index} /></TableCell>
+                                {viewPhones && <TableCell className="whitespace-nowrap">
+                                  {phones ? formatVnPhone(phones[u.id]) || '—' : '…'}
+                                  {managePhones && phones && !u._isDuplicateSecondary && <Button size="sm" variant="ghost"
+                                    onClick={() => setPhoneDraft({ targetUid: u.id, name: u.fullName || u.email, value: formatVnPhone(phones[u.id]) })}>Sửa SĐT</Button>}
+                                </TableCell>}
                                 <TableCell>
                                   <Select 
                                     value={u.role || 'user'} 
@@ -19828,6 +19909,7 @@ export default function AuthenticatedApp() {
                     </DialogContent>
                   </Dialog>
 
+                  </>}
     </>
   )}
                 </TabsContent>

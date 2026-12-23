@@ -1315,8 +1315,9 @@ service cloud.firestore {
       return teamDoc(teamId).get('gdkdUids', []).size();
     }
     function accessReqShapeOk(d, uid) {
-      return d.keys().hasOnly(['uid', 'email', 'name', 'kind', 'dept', 'position', 'blockId', 'blockCode', 'teamId', 'teamName', 'teamCode',
+      return d.keys().hasOnly(['uid', 'email', 'name', 'employeeCode', 'kind', 'dept', 'position', 'blockId', 'blockCode', 'teamId', 'teamName', 'teamCode',
                                'boUnit', 'fromTeamId', 'fromBlockId', 'alsoGdkdTeamId', 'alsoGdkdTeamName', 'note', 'status', 'createdAt', 'reason', 'decidedBy', 'decidedByName', 'decidedAt'])
+        && (!('employeeCode' in d) || d.employeeCode == '' || (d.employeeCode is string && d.employeeCode.matches('^MH[0-9]{3,5}[A-Z]?$')))
         && d.uid == uid && d.kind in ['onboarding', 'transfer']
         && d.get('name', '') is string && d.get('name', '').size() > 0 && d.get('name', '').size() <= 120
         && (
@@ -1385,7 +1386,10 @@ service cloud.firestore {
         && ob.get('teamId', '') == r.get('teamId', '')
         && getAfter(p).data.get('status', '') == 'approved'
         && getAfter(p).data.get('decidedBy', '') == request.auth.uid
-        && keys.hasOnly(['role', 'teamId', 'teamName', 'teamCode', 'assignedBlock', 'vnOnboarding', 'updatedAt', 'fullName', 'displayName'])
+        && keys.hasOnly(['role', 'teamId', 'teamName', 'teamCode', 'assignedBlock', 'vnOnboarding', 'updatedAt', 'fullName', 'displayName', 'employeeCode'])
+        && (!keys.hasAny(['employeeCode']) || (existing().get('employeeCode', '') == ''
+          && incoming().employeeCode == r.employeeCode
+          && getAfter(/databases/$(database)/documents/employeeCodes/$(r.employeeCode)).data.uid == userId))
         && (!keys.hasAny(['fullName', 'displayName'])
             || (incoming().get('fullName', '') == get(p).data.get('name', '_NONE_') && incoming().get('displayName', '') == get(p).data.get('name', '_NONE_')))
         && incoming().get('vnOnboarding', {}).get('status', '') == 'approved'
@@ -1808,6 +1812,23 @@ service cloud.firestore {
       allow delete: if false;
     }
     // Mỗi mã nhân viên 1 tài khoản: user chỉ TẠO (create-only) cho chính mình khi chưa có mã; Admin ghi mọi trường hợp.
+    function hrViewer() {
+      return isSignedIn() && normalizedUserRole() in ['admin', 'super_admin', 'mod', 'accountant'];
+    }
+    match /userContacts/{uid} { allow read, write: if false; }
+    match /hrStaff/{code} { allow read: if hrViewer(); allow write: if false; }
+    match /hrByCccd/{hash} { allow read, write: if false; }
+    match /hrDirectory/{code} { allow read: if isSignedIn() && hasUserData(); allow write: if false; }
+    match /hrConflicts/{id} { allow read: if hrViewer(); allow write: if false; }
+    match /hrImports/{id} { allow read: if hrViewer(); allow write: if false; }
+
+    function approvalCodeOk(code, d) {
+      let r = getAfter(reqPath(d.uid)).data;
+      return d.keys().hasOnly(['uid', 'source', 'at', 'by']) && d.by == request.auth.uid
+        && r.status == 'approved' && r.kind == 'onboarding' && r.decidedBy == d.by
+        && r.employeeCode == code && code.matches('^MH[0-9]{3,5}[A-Z]?$')
+        && getAfter(/databases/$(database)/documents/users/$(d.uid)).data.employeeCode == code;
+    }
     match /employeeCodes/{code} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() && (
@@ -1818,7 +1839,8 @@ service cloud.firestore {
           && incoming().keys().hasOnly(['uid', 'source', 'at', 'by'])
           && hasUserData() && getUserData().get('employeeCode', '') == ''
           && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('employeeCode', '') == code)
-        || isAdmin() || isSuperAdmin());
+        || isAdmin() || isSuperAdmin()
+        || (incoming().get('source', '') == 'onboarding' && approvalCodeOk(code, incoming())));
       allow update, delete: if isAdmin() || isSuperAdmin();
     }
 
