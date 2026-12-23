@@ -1815,6 +1815,7 @@ service cloud.firestore {
     function hrViewer() {
       return isSignedIn() && normalizedUserRole() in ['admin', 'super_admin', 'mod', 'accountant'];
     }
+    match /userContacts/{uid} { allow read, write: if false; }
     match /hrStaff/{code} { allow read: if hrViewer(); allow write: if false; }
     match /hrByCccd/{hash} { allow read, write: if false; }
     match /hrDirectory/{code} { allow read: if isSignedIn() && hasUserData(); allow write: if false; }

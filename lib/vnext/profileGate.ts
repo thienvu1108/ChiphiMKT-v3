@@ -5,10 +5,11 @@
  */
 import { isEmployeeCodeExempt, needsEmployeeCode, normalizeEmployeeCode, EMPLOYEE_CODES } from './employeeCode.js';
 
-export type ProfileGateNeeds = { needCccd?: boolean; needName: boolean; needCode: boolean; any: boolean };
+export type ProfileGateNeeds = { needPhone?: boolean; needCccd?: boolean; needName: boolean; needCode: boolean; any: boolean };
 
 /** nameReq: nameUpdateRequests/{uid} (null/undefined = không có / đang tải). */
 export function profileGateNeeds(p: {
+  phone?: string;
   nameReq: unknown;
   kyc?: { cccd?: string } | null;
   profile: any;
@@ -17,7 +18,8 @@ export function profileGateNeeds(p: {
   const needName = !!p.nameReq;
   const needCode = needsEmployeeCode(p.profile, p.opts || {});
   const needCccd = p.kyc !== undefined && !p.kyc?.cccd?.trim() && !p.opts?.vnGate && !isEmployeeCodeExempt(p.profile, p.opts);
-  return { needName, needCode, ...(p.kyc !== undefined ? { needCccd } : {}), any: needName || needCode || needCccd };
+  const needPhone = p.phone === '' && !p.opts?.vnGate;
+  return { needName, needCode, ...(p.phone !== undefined ? { needPhone } : {}), ...(p.kyc !== undefined ? { needCccd } : {}), any: needPhone || needName || needCode || needCccd };
 }
 
 export function profileGateTitle(n: { needName: boolean; needCode: boolean }): string {

@@ -22,6 +22,16 @@ describe('needsOnboarding', () => {
 });
 
 describe('validate / role', () => {
+  it('kiểm tra SĐT và mã cho cả BO và KD, bỏ qua khi chuyển phòng', () => {
+    for (const fields of [{ dept: 'bo', position: 'bo_nhan_vien', boUnit: 'digital' },
+      { dept: 'kd', position: 'tro_ly_khoi', blockId: 'B1' }] as const) {
+      const form = { ...fields, name: 'An', kind: 'onboarding', employeeCode: 'MH123' } as const;
+      expect(validateRequest(form)).toContain('điện thoại');
+      expect(validateRequest({ ...form, phone: '123' })).toBeTruthy();
+      expect(validateRequest({ ...form, phone: '0912 345 678' })).toBeNull();
+      expect(validateRequest({ ...form, employeeCode: '', kind: 'transfer' })).toBeNull();
+    }
+  });
   it('bắt buộc theo nhánh', () => {
     expect(validateRequest({ dept: 'kd', position: 'nvkd', blockId: 'B1', name: 'a' })).toBe('Chọn Phòng Kinh doanh');
     expect(validateRequest({ dept: 'bo', position: 'bo_nhan_vien', name: 'a' })).toBe('Chọn Ban KD hoặc Phòng Digital');

@@ -56,6 +56,7 @@ type Props = {
   pendingSupportCount?: number;
   onLogout?: () => void;
   /** Mở hộp «Đổi tên» của chính mình (menu tài khoản). */
+  onPhoneSelf?: () => void;
   onRenameSelf?: () => void;
   /** MC-22: dòng «Mã NV» của chính mình (chỉ đọc) hiện dưới tên ở menu tài khoản. */
   empCodeNode?: React.ReactNode;
@@ -117,6 +118,7 @@ export function AppShell({
   screenTitle,
   pendingSupportCount = 0,
   onLogout,
+  onPhoneSelf,
   onRenameSelf,
   empCodeNode,
   onOpenKyc,
@@ -362,6 +364,7 @@ export function AppShell({
               <div className="text-[11px] text-[var(--mh-text-2)]">{roleBadges || userEmail}</div>
               {empCodeNode}
             </div>
+            {onPhoneSelf && <Button variant="ghost" size="sm" onClick={onPhoneSelf} title="Số điện thoại của tôi">SĐT</Button>}
             {onRenameSelf && (
               <Button
                 variant="ghost"
@@ -533,6 +536,7 @@ export function AppShell({
                   </button>
                 );
               })}
+              {onPhoneSelf && <button type="button" className="w-full text-left px-3 py-2.5 text-sm" onClick={() => { setMoreOpen(false); onPhoneSelf(); }}>Số điện thoại của tôi</button>}
               {onRenameSelf && (
                 <button
                   type="button"

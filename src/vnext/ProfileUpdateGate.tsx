@@ -1,5 +1,6 @@
 import { KycForm, useMyKyc } from './KycViews';
-import { HrApiError, matchSelf, type SelfPreview } from './hrApi';
+import { formatVnPhone, validateVnPhone } from '../../lib/vnext/phone';
+import { myContact, saveMyPhone, HrApiError, matchSelf, type SelfPreview } from './hrApi';
 /**
  * Popup CHẶN gộp «Cập nhật họ tên» + «Cập nhật Mã nhân viên»: không đóng, không «Để sau», Esc / nền không đóng.
  * Chỉ hiện ô cần thiết. Ghi tuần tự 2 batch (tên → mã) vì firestore.rules có hasOnly riêng cho từng nhánh.
@@ -51,14 +52,30 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
   const [cccd, setCccd] = useState('');
   const [manualKyc, setManualKyc] = useState(false);
   const [preview, setPreview] = useState<SelfPreview>();
-  const needs = profileGateNeeds({ nameReq: r, profile, opts: codeOpts, kyc });
+  const [savedPhone, setSavedPhone] = useState<string>();
+  const [manualPhone, setManualPhone] = useState<string>();
+  useEffect(() => {
+    setManualPhone(undefined);
+    setSavedPhone(undefined);
+  }, [c.uid]);
+  const phone = manualPhone ?? formatVnPhone(preview?.phone);
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const load = () => myContact().then(r => { if (active) setSavedPhone(r.phone); })
+      .catch(() => { if (active) timer = setTimeout(load, 15000); });
+    if (!blocked) void load();
+    return () => { active = false; clearTimeout(timer); };
+  }, [c.uid, blocked]);
+  const needs = profileGateNeeds({ phone: savedPhone, nameReq: r, profile, opts: codeOpts, kyc });
+  const needPhone = needs.needPhone;
   const needCccd = allowCode && needs.needCccd;
   const needName = needs.needName;
   const needCode = needs.needCode && allowCode;
   const lookupCode = normalizeEmployeeCode(needCode ? raw : profile.employeeCode);
   useEffect(() => {
     setPreview(undefined);
-    if (blocked || (!needCode && !needCccd) || (validateEmployeeCode(lookupCode) && !/^\d{12}$/.test(cccd || kyc?.cccd || ''))) return;
+    if (blocked || (!needCode && !needCccd && !needPhone) || (validateEmployeeCode(lookupCode) && !/^\d{12}$/.test(cccd || kyc?.cccd || ''))) return;
     let active = true;
     const timer = setTimeout(() => {
       void matchSelf('preview', 'profile-gate', lookupCode || undefined, cccd || undefined).then(m => {
@@ -68,8 +85,8 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
       }).catch(() => {});
     }, 350);
     return () => { active = false; clearTimeout(timer); };
-  }, [blocked, needCode, needCccd, lookupCode, cccd, kyc?.cccd]);
-  if (blocked || (!result && (!needName && !needCode && !needCccd))) return null;
+  }, [c.uid, blocked, needCode, needCccd, needPhone, lookupCode, cccd, kyc?.cccd]);
+  if (blocked || (!result && (!needName && !needCode && !needCccd && !needPhone))) return null;
 
   const code = buildEmployeeCodeWrites(c.uid, raw, '').code;
   const codeErr = raw.trim() ? validateEmployeeCode(raw) : '';
@@ -81,9 +98,12 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
     }
     if (needCode) { const e = validateEmployeeCode(raw); if (e) return toast(e, 'err'); }
     if (needCccd && !/^\d{12}$/.test(cccd) && (cccd || !preview?.willFill.includes('cccd'))) return toast('Nhập đủ 12 số CCCD', 'err');
+    const phoneError = needPhone && validateVnPhone(phone);
+    if (phoneError) return toast(phoneError, 'err');
     setBusy(true);
     let step: 'name' | 'code' = 'name';
     try {
+      if (needPhone) setSavedPhone((await saveMyPhone(phone, 'profile-gate')).phone);
       for (step of planProfileGateBatches({ needName, needCode: needCode || !!needCccd })) {
         if (step === 'name') {
           const b = writeBatch(c.db);
@@ -185,7 +205,7 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
     );
   }
 
-  const title = needCccd ? 'Cập nhật thông tin tài khoản' : profileGateTitle({ needName, needCode });
+  const title = needCccd || needPhone ? 'Cập nhật thông tin tài khoản' : profileGateTitle({ needName, needCode });
   return (
     <Overlay className="bg-[var(--mh-text)]/60 flex items-center justify-center p-3" testId="vn-profile-gate" zClass="z-[1200]">
       <div role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-[460px] max-h-[min(90dvh,100%)] flex">
@@ -222,6 +242,9 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
           {needCccd && <Field label="Số CCCD">
             <Input inputMode="numeric" maxLength={12} value={cccd} placeholder={preview?.verified ? preview.maskedCccd : 'Nhập 12 chữ số'}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCccd(e.target.value.replace(/\D/g, ''))} />
+          </Field>}
+          {needPhone && <Field label="Số điện thoại *">
+            <Input type="tel" placeholder="0912 345 678" value={phone} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setManualPhone(e.target.value)} />
           </Field>}
           {preview && <p className="text-sm mt-2" role="status">{preview.codeTaken ? 'Mã NV đã có chủ sở hữu' : preview.conflict ? preview.conflict.reason + ' · Cần Admin duyệt' : preview.verified ? 'Khớp ' + preview.name + ' · ' + preview.maskedCccd : ''}</p>}
           <div className="flex justify-end mt-3">

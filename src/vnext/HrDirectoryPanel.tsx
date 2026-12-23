@@ -8,10 +8,12 @@ import { Btn, Card, Field, Input, Kpi, Select } from './ui';
 import { EmpCodeReconcile } from './EmpCodeReconcile';
 import { hrApi, type StaffView } from './hrApi';
 
+import { formatVnPhone, normalizeVnPhone } from '../../lib/vnext/phone';
+
 const filters = ['Tất cả', 'Đã liên kết', 'Chưa có tài khoản', 'Cần Admin duyệt', 'Cảnh báo CCCD', 'Đã nghỉ việc'];
 const flags = (r: StaffView) => [true, !!r.linkedUid, !r.linkedUid, r.pendingConflictCount > 0, !!r.cccdWarning, r.retired];
-const labels = { code: 'Mã NV', name: 'Họ tên', cccd: 'CCCD', blockCode: 'Mã Khối', teamCode: 'Mã Phòng KD' };
-const blank = { code: '', name: '', cccd: '', blockCode: '', teamCode: '' };
+const labels = { code: 'Mã NV', name: 'Họ tên', cccd: 'CCCD', phone: 'SĐT', blockCode: 'Mã Khối', teamCode: 'Mã Phòng KD' };
+const blank = { code: '', name: '', cccd: '', phone: '', blockCode: '', teamCode: '' };
 type Draft = { rows: HrImportRow[]; fileName: string; preview: HrImportPreview };
 
 export function HrDirectoryPanel({ c, reconcile }: { c: VCtx; reconcile: boolean }) {
@@ -50,10 +52,10 @@ export function HrDirectoryPanel({ c, reconcile }: { c: VCtx; reconcile: boolean
     const preview = await hrApi<HrImportPreview>('import', { rows, dryRun: true });
     setDraft({ rows, fileName: file.name, preview });
   }
-  const filtered = rows.filter(r => flags(r)[Number(filter)] && foldText([r.code, r.name, r.teamCode, r.blockCode, r.account?.email].join(' ')).includes(foldText(q)));
+  const filtered = rows.filter(r => flags(r)[Number(filter)] && (foldText([r.code, r.name, r.teamCode, r.blockCode, r.account?.email].join(' ')).includes(foldText(q)) || (!!normalizeVnPhone(q) && r.phone.includes(normalizeVnPhone(q)))));
   async function exportFile() {
     const XLSX = await loadXlsx(), wb = XLSX.utils.book_new();
-    const sheet = XLSX.utils.json_to_sheet(filtered.map(r => ({ 'Mã NV': r.code, 'Họ tên': r.name, 'Mã Khối': r.blockCode,
+    const sheet = XLSX.utils.json_to_sheet(filtered.map(r => ({ 'Mã NV': r.code, 'Họ tên': r.name, 'SĐT': r.phone, 'Mã Khối': r.blockCode,
       'Mã Phòng KD': r.teamCode, CCCD: r.maskedCccd, 'Tài khoản': r.account?.email || '', 'Trạng thái': filters.filter((_, i) => i && flags(r)[i]).join(', ') })));
     XLSX.utils.book_append_sheet(wb, sheet, 'Nhân sự');
     XLSX.writeFile(wb, 'Nhan-su.xlsx');
@@ -86,7 +88,7 @@ export function HrDirectoryPanel({ c, reconcile }: { c: VCtx; reconcile: boolean
       {conflicts.map(d => <Card key={d.id} className="p-4 space-y-2">
         <b>{d.code} · {d.reason}</b>
         <p>{rows.find(r => r.code === d.code)?.name} · {c.users.find(u => (u.uid || u.id) === d.uid)?.fullName || d.uid}</p>
-        <p>Tài khoản: {d.userValue || '—'} · File: {d.hrValue || '—'}</p>
+        <p>Tài khoản: {d.kind === 'phone' ? formatVnPhone(d.userValue) : d.userValue || '—'} · File: {d.kind === 'phone' ? formatVnPhone(d.hrValue) : d.hrValue || '—'}</p>
         {manage && <div className="flex flex-wrap gap-2">
           <Btn disabled={busy} onClick={() => resolve(d.id, 'keep_user')}>Giữ dữ liệu tài khoản</Btn>
           <Btn primary disabled={busy} onClick={() => resolve(d.id, 'apply_hr')}>Cập nhật theo file</Btn>
@@ -95,7 +97,7 @@ export function HrDirectoryPanel({ c, reconcile }: { c: VCtx; reconcile: boolean
     </div>}
     {tab === 0 && <>
       <div className="flex flex-wrap gap-2 items-center">
-        <Input placeholder="Tìm mã, họ tên, khối, phòng…" value={q} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQ(e.target.value)} />
+        <Input placeholder="Tìm mã, họ tên, SĐT, khối, phòng…" value={q} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQ(e.target.value)} />
         <Select value={filter} onChange={setFilter} options={filters.map((label, i) => ({ label, value: String(i) }))} />
         <Btn disabled={busy || !filtered.length} onClick={() => run(exportFile)}>Xuất Excel</Btn>
         {manage && <>
@@ -130,7 +132,7 @@ export function HrDirectoryPanel({ c, reconcile }: { c: VCtx; reconcile: boolean
       <div className="overflow-x-auto">
         <table className="block md:table w-full text-left">
           <thead className="hidden md:table-header-group text-[var(--mh-text-2)]"><tr>
-            {['Nhân sự', 'Khối / Phòng KD', 'CCCD', 'Tài khoản', 'Trạng thái', ''].map(h => <th key={h} className="p-2">{h}</th>)}
+            {['Nhân sự', 'Khối / Phòng KD', 'CCCD', 'SĐT', 'Tài khoản', 'Trạng thái', ''].map(h => <th key={h} className="p-2">{h}</th>)}
           </tr></thead>
           <tbody className="block md:table-row-group">{filtered.slice(0, limit).map(r => <tr key={r.code}
             className="block md:table-row mb-2 rounded-xl border md:border-0 md:border-b border-[var(--mh-border)] bg-[var(--mh-surface)] [&>td]:block md:[&>td]:table-cell [&>td]:p-2">
@@ -138,11 +140,12 @@ export function HrDirectoryPanel({ c, reconcile }: { c: VCtx; reconcile: boolean
             <td>{visible?.code === r.code ? visible.cccd : r.maskedCccd} <Btn small disabled={busy} onClick={() => run(async () => {
               setVisible(visible?.code === r.code ? undefined : { code: r.code, cccd: await reveal(r.code) });
             })}>{visible?.code === r.code ? 'Ẩn' : 'Hiện'}</Btn></td>
+            <td className="whitespace-nowrap">{formatVnPhone(r.phone) || '—'}</td>
             <td>{r.account ? [r.account.name, r.account.email, employeeCodeStatusLabel(r.account.employeeCodeStatus)].join(' · ') : 'Chưa có tài khoản'}</td>
             <td>{r.retired && <p>Đã nghỉ việc</p>}{!!r.pendingConflictCount && <b className="text-[var(--mh-err)]">Cần Admin duyệt</b>}<p>{r.cccdWarning}</p></td>
             <td>{manage && <Btn small disabled={busy} onClick={() => run(async () => {
               const cccd = await reveal(r.code);
-              setEditing(true); setForm({ code: r.code, name: r.name, cccd, blockCode: r.blockCode || '', teamCode: r.teamCode || '' });
+              setEditing(true); setForm({ code: r.code, name: r.name, phone: formatVnPhone(r.phone), cccd, blockCode: r.blockCode || '', teamCode: r.teamCode || '' });
             })}>Sửa</Btn>}</td>
           </tr>)}</tbody>
         </table>

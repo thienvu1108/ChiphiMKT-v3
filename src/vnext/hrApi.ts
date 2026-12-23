@@ -2,12 +2,12 @@ import { auth } from '../firebase';
 import type { HrConflictDoc, HrDirectoryDoc } from '../../lib/vnext/hrStaff';
 import type { EmployeeCodeStatus } from '../../lib/vnext/employeeCode';
 
-export type StaffView = HrDirectoryDoc & {
+export type StaffView = HrDirectoryDoc & { phone: string;
   maskedCccd: string; retired: boolean; pendingConflictCount: number; cccdWarning?: string;
   account?: { uid: string; name: string; email: string; employeeCodeStatus: EmployeeCodeStatus };
 };
-export type SelfPreview = { code: string; name?: string; maskedCccd?: string; codeTaken: boolean; verified: boolean; willFill: string[]; conflict?: Pick<HrConflictDoc, 'reason'> };
-type Lookup = { ok: boolean; error?: string; code: string; name: string; hasAccount: boolean; maskedCccd?: string };
+export type SelfPreview = { phone: string; code: string; name?: string; maskedCccd?: string; codeTaken: boolean; verified: boolean; willFill: string[]; conflict?: Pick<HrConflictDoc, 'reason'> };
+type Lookup = { phone?: string; ok: boolean; error?: string; code: string; name: string; hasAccount: boolean; maskedCccd?: string };
 
 export class HrApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -23,6 +23,10 @@ export async function hrApi<T>(action: string, body: unknown = {}): Promise<T> {
   if (!response.ok) throw new HrApiError(response.status, data.error || 'Không thể kết nối danh sách nhân sự');
   return data;
 }
-export const lookupHr = (code: string, includeOwnMaskedCccd = false) => hrApi<Lookup>('lookup-code', { code, includeOwnMaskedCccd });
-export const matchSelf = (mode: 'preview' | 'apply', context: 'onboarding' | 'profile-gate' | 'kyc', code?: string, cccd?: string) =>
-  hrApi<SelfPreview>('match-self', { mode, context, code, cccd });
+export const lookupHr = (code: string, includeOwnMaskedCccd = false, includeOwnPhone = false) => hrApi<Lookup>('lookup-code', { code, includeOwnMaskedCccd, includeOwnPhone });
+export const matchSelf = (mode: 'preview' | 'apply', context: 'onboarding' | 'profile-gate' | 'kyc', code?: string, cccd?: string, phone?: string) =>
+  hrApi<SelfPreview>('match-self', { mode, context, code, cccd, phone });
+
+export const myContact = () => hrApi<{ phone: string }>('my-contact');
+export const saveMyPhone = (phone: string, context: 'onboarding' | 'profile-gate' | 'account') =>
+  hrApi<{ phone: string }>('save-my-phone', { phone, context });

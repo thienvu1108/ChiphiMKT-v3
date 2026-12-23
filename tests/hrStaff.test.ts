@@ -16,14 +16,27 @@ function workbook(rows: string[][]) {
 }
 
 describe('MC-27 · nhân sự', () => {
-  it('ưu tiên File, không truy cập ô SĐT, giữ cảnh báo', () => {
+  it('ưu tiên File, chuẩn hóa SĐT, giữ cảnh báo', () => {
     const wb = workbook([legacy, ['MH111', 'B', hr.cccd]]);
     const sheet = XLSX.utils.aoa_to_sheet([['STT', 'Mã NV', 'Họ tên', 'Mã Khối', 'Mã Phòng KD', 'SĐT', 'CCCD'],
-      ['1', ' mh.123 ', ' Nguyễn An ', ' K ', ' P ', 'private', ' 123456789012 ']]);
+      ['1', ' mh.123 ', ' Nguyễn An ', ' K ', ' P ', ' +84 912-345-678 ', ' 123456789012 ']]);
     XLSX.utils.book_append_sheet(wb, sheet, 'fiLE');
-    Object.defineProperty(sheet, 'F2', { get() { throw new Error('Đã đọc SĐT'); } });
-    expect(parseHrWorkbook(XLSX, wb)).toEqual({ errors: [], rows: [{ ...hr, blockCode: 'K', teamCode: 'P',
+    expect(parseHrWorkbook(XLSX, wb)).toEqual({ errors: [], rows: [{ ...hr, phone: '0912345678', blockCode: 'K', teamCode: 'P',
       cccd: '123456789012', cccdWarning: 'CCCD không bắt đầu bằng 0' }] });
+  });
+  it.each(['SĐT', 'Số điện thoại', 'Điện thoại', 'Phone'])('đọc %s, chấp nhận trống và báo đúng dòng lỗi', header => {
+    const result = parseHrWorkbook(XLSX, workbook([[...legacy, header], [hr.code, hr.name, hr.cccd, '  '],
+      ['MH124', 'B', '001095000124', '---']]));
+    expect(result.rows[0].phone).toBe('');
+    expect(result.errors).toEqual([{ row: 3, reason: 'Số điện thoại không hợp lệ' }]);
+  });
+  it('điền SĐT thiếu và giữ số đã có khi khác HR', () => {
+    const hrByCode = { ...hr, phone: '0912345678' };
+    expect(evaluateSelfMatch({ user, hrByCode }).fillFields.phone).toBe(hrByCode.phone);
+    const mismatch = evaluateSelfMatch({ user, hrByCode, phone: '0987654321' });
+    expect(mismatch.fillFields.phone).toBeUndefined();
+    expect(mismatch.conflict).toEqual({ kind: 'phone', userValue: '0987654321', hrValue: hrByCode.phone, reason: 'Lệch số điện thoại' });
+    expect(planHrImportDiff([hrByCode], new Map([[hr.code, hr]])).updated).toBe(1);
   });
   it('đọc 3 cột, bỏ dòng trống, phát hiện trùng và sai định dạng', () => {
     const result = parseHrWorkbook(XLSX, workbook([legacy, [hr.code, hr.name, ' ' + hr.cccd + ' '], [],
@@ -52,12 +65,12 @@ describe('MC-27 · nhân sự', () => {
     expect(evaluateSelfMatch({ user: { ...user, fullName: 'B' }, hrByCode: hr }).conflict?.kind).toBe('name');
     expect(evaluateSelfMatch({ user, codeOwnerUid: 'other', hrByCode: hr })).toMatchObject({ status: 'code_taken', fillFields: {} });
   });
-  it('bắt buộc mã KD, tùy chọn BO', () => {
-    const kd = { dept: 'kd', position: 'tro_ly_khoi', name: 'A', blockId: 'b' } as const;
-    const bo = { dept: 'bo', position: 'bo_nhan_vien', name: 'B', boUnit: 'digital' } as const;
+  it('bắt buộc mã KD và BO', () => {
+    const kd = { kind: 'onboarding', phone: '0912345678', dept: 'kd', position: 'tro_ly_khoi', name: 'A', blockId: 'b' } as const;
+    const bo = { kind: 'onboarding', phone: '0912345678', dept: 'bo', position: 'bo_nhan_vien', name: 'B', boUnit: 'digital' } as const;
     expect(validateRequest(kd)).toBeTruthy();
     expect(validateRequest({ ...kd, employeeCode: hr.code })).toBeNull();
-    expect(validateRequest(bo)).toBeNull();
+    expect(validateRequest(bo)).toBeTruthy();
     expect(validateRequest({ ...bo, employeeCode: 'abc' })).toBeTruthy();
   });
   it('kiểm tra CCCD sau khi tải, miễn BO', () => {

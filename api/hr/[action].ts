@@ -1,3 +1,4 @@
+import { normalizeVnPhone, isValidVnPhone } from '../../lib/vnext/phone.js';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, type DocumentData, type Firestore, type WriteBatch } from 'firebase-admin/firestore';
 import { linkAdminApp } from '../_lib/linkOnLoginExec.js';
@@ -20,6 +21,9 @@ function sameDifference(prev: DocumentData | undefined, diff: { kind: string; us
   return prev?.kind === diff.kind && prev.hrValue === diff.hrValue && prev.userValue === diff.userValue;
 }
 const conflictId = (code: string, uid: string) => code + '_' + uid;
+const CONTACTS = 'userContacts';
+const contact = (uid: string, phone: string, updatedBy: string, updatedAt: string, source: string) =>
+  ({ uid, phone, updatedBy, updatedAt, source });
 const directory = (row: HrStaffDoc, linkedUid: string) => ({
   code: row.code, name: row.name, blockCode: row.blockCode || '', teamCode: row.teamCode || '', linkedUid,
 });
@@ -33,11 +37,11 @@ async function snapshot(db: Firestore, collection: string, ...fields: string[]) 
 }
 
 async function importRows(db: Firestore, rows: HrImportRow[], dryRun: boolean, actorUid: string, single: boolean, fileName: string) {
-  const [staff, users, kyc, codes, hashes, retired, decisions] = await Promise.all([
-    snapshot(db, HR_STAFF, 'code', 'name', 'cccd', 'teamCode', 'blockCode', 'linkedUid'),
+  const [staff, users, kyc, codes, hashes, retired, decisions, contacts] = await Promise.all([
+    snapshot(db, HR_STAFF, 'phone', 'code', 'name', 'cccd', 'teamCode', 'blockCode', 'linkedUid'),
     snapshot(db, 'users', 'employeeCode', 'fullName', 'linkedToUid', 'mergedInto'),
     snapshot(db, 'userKyc', 'cccd'), snapshot(db, 'employeeCodes', 'uid'), snapshot(db, HR_BY_CCCD, 'code'),
-    db.doc('coreTeamMeta/retired').get(), snapshot(db, HR_CONFLICTS, 'status', 'kind', 'userValue', 'hrValue'),
+    db.doc('coreTeamMeta/retired').get(), snapshot(db, HR_CONFLICTS, 'status', 'kind', 'userValue', 'hrValue'), snapshot(db, CONTACTS, 'phone'),
   ]);
   const byCode = new Map<string, string[]>(), byId = new Map<string, string[]>();
   for (const [uid, doc] of users) {
@@ -66,7 +70,8 @@ async function importRows(db: Firestore, rows: HrImportRow[], dryRun: boolean, a
       const u = users.get(uid), k = kyc.get(uid);
       if (!u || u.get('linkedToUid') || u.get('mergedInto')) continue;
       const current = normalizeEmployeeCode(u.get('employeeCode'));
-      const match = evaluateSelfMatch({ user: { ...u.data(), uid }, userKyc: k?.data(), hrByCode: row, codeOwnerUid: owner });
+      const saved = contacts.get(uid);
+      const match = evaluateSelfMatch({ phone: saved?.get('phone'), user: { ...u.data(), uid }, userKyc: k?.data(), hrByCode: row, codeOwnerUid: owner });
       const ambiguous = candidates.size > 1 || claimed.has(uid) || (current !== code && incomingCodes.has(current));
       if (match.conflict || ambiguous || !match.verified) {
         const diff = match.conflict || { kind: 'code', reason: 'Nhiều tài khoản hoặc mã trùng khớp', userValue: current, hrValue: code };
@@ -84,6 +89,11 @@ async function importRows(db: Firestore, rows: HrImportRow[], dryRun: boolean, a
       if (fill.employeeCode || fill.fullName) batch.update(u.ref, {
         ...(fill.employeeCode ? codePatch(code, at, true) : {}), ...(fill.fullName ? { fullName: row.name } : {}),
       }, { lastUpdateTime: u.updateTime });
+      if (fill.phone) {
+        const data = contact(uid, fill.phone, actorUid, at, 'hr-import');
+        if (saved) batch.update(saved.ref, data, { lastUpdateTime: saved.updateTime });
+        else batch.create(db.collection(CONTACTS).doc(uid), data);
+      }
       if (fill.cccd) {
         const patch = { uid, cccd, updatedAt: at, updatedBy: actorUid };
         if (k) batch.update(k.ref, patch, { lastUpdateTime: k.updateTime });
@@ -131,22 +141,60 @@ export default async function handler(req: Request, res: Response) {
     const db = getFirestore(app, id), at = new Date().toISOString();
     const ref = (col: string, key: string) => db.collection(col).doc(key);
     const me = (await ref('users', uid).get()).data();
+    if (action === 'my-contact') {
+      return res.json({ ok: true, phone: (await ref(CONTACTS, uid).get()).get('phone') || '' });
+    }
+    if (action === 'save-my-phone' || action === 'admin-set-phone') {
+      const admin = action === 'admin-set-phone';
+      if (admin && !canManageHrDirectory(me?.role)) return fail(403, 'Chỉ Admin được cập nhật');
+      const targetUid = admin ? body.targetUid : uid;
+      if (typeof targetUid !== 'string' || !targetUid.trim() || targetUid.includes('/')) return fail(400, 'UID không hợp lệ');
+      if (typeof body.phone !== 'string' || (!(admin && !body.phone.trim()) && !isValidVnPhone(body.phone)))
+        return fail(400, 'Số điện thoại không hợp lệ');
+      const phone = normalizeVnPhone(body.phone);
+      await db.runTransaction(async tx => {
+        const user = await tx.get(ref('users', targetUid));
+        if (admin && !user.exists) throw new Failure(404, 'Không tìm thấy tài khoản');
+        const code = normalizeEmployeeCode(user.get('employeeCode'));
+        if (!admin && valid(code)) {
+          const [hr, prev] = await tx.getAll(ref(HR_STAFF, code), ref(HR_CONFLICTS, conflictId(code, uid)));
+          const hrValue = hr.get('phone');
+          const diff = { kind: 'phone', reason: 'Lệch số điện thoại', userValue: phone, hrValue };
+          if (hrValue && hrValue !== phone) {
+            if (!(prev.get('status') === 'keep_user' && sameDifference(prev.data(), diff))) {
+              const key = conflictId(code, uid) + (prev.get('status') === 'pending' && prev.get('kind') !== 'phone' ? '_phone' : '');
+              tx.set(ref(HR_CONFLICTS, key), { ...diff, uid, code, status: 'pending', at });
+            }
+          } else if (prev.get('kind') === 'phone' && prev.get('status') === 'pending') {
+            tx.update(prev.ref, { status: 'matched', at });
+          }
+        }
+        const source = admin ? 'admin' : body.context === 'onboarding' ? 'onboarding' : 'self';
+        tx.set(ref(CONTACTS, targetUid), contact(targetUid, phone, uid, at, source));
+        tx.create(db.collection('auditLogs').doc(), { actorUid: uid, targetUid, at,
+          action: admin ? 'ADMIN_UPDATE_USER_PHONE' : 'USER_UPDATE_OWN_PHONE' });
+      });
+      return res.json({ ok: true, ...(admin ? { targetUid } : {}), phone });
+    }
     if (!me) return fail(403, 'Chưa có hồ sơ');
     const code = normalizeEmployeeCode(body.code);
     if (['lookup-code', 'reveal-cccd'].includes(action) && !valid(code)) return fail(400, 'Mã NV không hợp lệ');
     if (action === 'lookup-code') {
       if ((await db.doc('coreTeamMeta/retired').get()).get('codes')?.includes(code)) return res.json({ ok: false, error: 'retired' });
       const owner = (await ref('employeeCodes', code).get()).get('uid');
-      if (owner) return res.json({ ok: true, source: 'account', code, name: (await ref('users', owner).get()).get('fullName') || '', hasAccount: true });
-      const hr = (await ref(HR_STAFF, code).get()).data();
-      return res.json(hr ? { ok: true, source: 'hr', code, name: hr.name, hasAccount: false,
+      const hr = !owner || body.includeOwnPhone === true ? (await ref(HR_STAFF, code).get()).data() : undefined;
+      const ownPhone = body.includeOwnPhone === true && (canViewHrDirectory(me.role) || owner === uid ||
+        (!me.employeeCode && me.vnOnboarding?.status !== 'approved' && !owner && !hr?.linkedUid)) ? { phone: hr?.phone || '' } : {};
+      if (owner) return res.json({ ok: true, ...ownPhone, source: 'account', code, name: (await ref('users', owner).get()).get('fullName') || '', hasAccount: true });
+      return res.json(hr ? { ok: true, ...ownPhone, source: 'hr', code, name: hr.name, hasAccount: false,
         ...(body.includeOwnMaskedCccd === true ? { maskedCccd: maskCccd(hr.cccd) } : {}) } : { ok: false, error: 'notFound' });
     }
     if (action === 'match-self') {
+      if (body.phone !== undefined && (typeof body.phone !== 'string' || (body.phone && !isValidVnPhone(body.phone)))) return fail(400, 'Số điện thoại không hợp lệ');
       const inputCccd = String(body.cccd || '').trim();
       if (!['preview', 'apply'].includes(body.mode) || (code && !valid(code)) || (inputCccd && !/^\d{12}$/.test(inputCccd))) return fail(400, 'Thông tin không hợp lệ');
       return res.json(await db.runTransaction(async tx => {
-        const [u, k, retired] = await tx.getAll(ref('users', uid), ref('userKyc', uid), db.doc('coreTeamMeta/retired'));
+        const [saved, u, k, retired] = await tx.getAll(ref(CONTACTS, uid), ref('users', uid), ref('userKyc', uid), db.doc('coreTeamMeta/retired'));
         if (!u.exists || u.get('linkedToUid') || u.get('mergedInto')) throw new Failure(403, 'Tài khoản không hợp lệ');
         const current = normalizeEmployeeCode(code || u.get('employeeCode'));
         if (current && !valid(current)) throw new Failure(400, 'Mã NV không hợp lệ');
@@ -158,30 +206,39 @@ export default async function handler(req: Request, res: Response) {
         const hr = hrByCode || hrByCccd;
         const owner = valid(target) ? (await tx.get(ref('employeeCodes', target))).get('uid') : '';
         const stored = normalizeEmployeeCode(u.get('employeeCode'));
-        const codeOwnerUid = [owner, hr && hr.code === target ? hr.linkedUid : ''].find(value => value && value !== uid);
-        const match = evaluateSelfMatch({ hrByCode, hrByCccd, user: { ...u.data(), uid }, userKyc: k.data(), inputCode: code, inputCccd, codeOwnerUid });
+        const codeOwnerUid = [owner, hr?.linkedUid].find(value => value && value !== uid);
+        const phone = saved.get('phone') || normalizeVnPhone(body.phone);
+        const match = evaluateSelfMatch({ phone, hrByCode, hrByCccd, user: { ...u.data(), uid }, userKyc: k.data(), inputCode: code, inputCccd, codeOwnerUid });
         const fill = match.fillFields, codeTaken = match.status === 'code_taken';
         if (body.mode === 'apply') {
           if (codeTaken) throw new Failure(409, 'Mã NV đã được sử dụng');
           if (code && stored && code !== stored && !match.conflict) throw new Failure(409, 'Tài khoản đã có Mã NV khác');
           if (target && retired.get('codes')?.includes(target)) throw new Failure(409, 'Mã NV đã nghỉ việc');
           const previous = hr && await tx.get(ref(HR_CONFLICTS, conflictId(hr.code, uid)));
+          if (!saved.get('phone') && (phone || fill.phone)) {
+            tx.set(saved.ref, contact(uid, phone || fill.phone, uid, at, phone ? 'self' : 'hr-match'));
+          }
           if (fill.employeeCode || fill.fullName) tx.update(u.ref, { ...(fill.employeeCode ? codePatch(fill.employeeCode, at, match.verified) : {}), ...(fill.fullName ? { fullName: fill.fullName } : {}) });
           if (fill.cccd) tx.set(k.ref, { uid, cccd: fill.cccd, updatedAt: at, updatedBy: uid }, { merge: true });
           if (valid(target) && !owner && (fill.employeeCode || stored === target)) tx.create(ref('employeeCodes', target), { uid, by: uid, at, source: match.verified ? 'cccd-sync' : 'self' });
           if (hr && match.conflict && !(previous?.get('status') === 'keep_user' && sameDifference(previous.data(), match.conflict))) tx.set(ref(HR_CONFLICTS, conflictId(hr.code, uid)), { ...match.conflict, uid, code: hr.code, status: 'pending', at });
-          if (hr && match.verified) {
+          if (hr && match.verified && !match.conflict) {
             if (previous?.get('status') === 'pending') tx.update(previous.ref, { status: 'matched', at });
             tx.update(ref(HR_STAFF, hr.code), { linkedUid: uid });
             tx.set(ref(HR_DIRECTORY, hr.code), directory(hr, uid));
           }
         }
         return { ok: true, status: match.status, code: hr?.code || current, name: hr?.name, maskedCccd: hr && maskCccd(hr.cccd),
-          verified: match.verified, willFill: Object.keys(fill), conflict: match.conflict, codeTaken };
+          phone: phone || fill.phone || '', verified: match.verified, willFill: Object.keys(fill),
+          conflict: match.conflict?.kind === 'phone' ? { kind: 'phone', reason: match.conflict.reason } : match.conflict, codeTaken };
       }));
     }
     const manage = canManageHrDirectory(me.role);
     if (!canViewHrDirectory(me.role)) return fail(403, 'Không có quyền xem');
+    if (action === 'contacts-list') {
+      const contacts = await snapshot(db, CONTACTS, 'phone');
+      return res.json({ ok: true, phones: Object.fromEntries([...contacts].map(([key, doc]) => [key, doc.get('phone') || ''])) });
+    }
     if (action === 'reveal-cccd') {
       const hr = await ref(HR_STAFF, code).get();
       if (!hr.exists) return fail(404, 'Không tìm thấy nhân sự');
@@ -200,7 +257,7 @@ export default async function handler(req: Request, res: Response) {
       pending.forEach(d => counts.set(d.get('code'), (counts.get(d.get('code')) || 0) + 1));
       return res.json({ rows: staff.docs.map(d => {
         const hr = d.data() as HrStaffDoc, user = users.get(hr.linkedUid || '')?.data();
-        return { ...directory(hr, hr.linkedUid || ''), maskedCccd: maskCccd(hr.cccd), cccdWarning: hr.cccdWarning,
+        return { ...directory(hr, hr.linkedUid || ''), phone: hr.phone || '', maskedCccd: maskCccd(hr.cccd), cccdWarning: hr.cccdWarning,
           retired: !!retired.get('codes')?.includes(d.id), pendingConflictCount: counts.get(d.id) || 0,
           account: user && { uid: hr.linkedUid, name: user.fullName, email: String(user.email || '').replace(/^(.).*@/, '$1***@'), employeeCodeStatus: employeeCodeStatus(user) } };
       }) });
@@ -221,9 +278,11 @@ export default async function handler(req: Request, res: Response) {
         if (conflict.get('status') !== 'pending') throw new Failure(409, 'Yêu cầu đã xử lý');
         const { uid: target, code } = conflict.data()!;
         if (decision === 'apply_hr') {
-          const [hr, user, owner, kyc] = await tx.getAll(ref(HR_STAFF, code), ref('users', target), ref('employeeCodes', code), ref('userKyc', target));
+          const [saved, hr, user, owner, kyc] = await tx.getAll(ref(CONTACTS, target), ref(HR_STAFF, code), ref('users', target), ref('employeeCodes', code), ref('userKyc', target));
+          if (hr.get('phone') && saved.get('updatedAt') > conflict.get('at') && saved.get('phone') !== hr.get('phone'))
+            throw new Failure(409, 'Số điện thoại đã thay đổi. Vui lòng đối chiếu lại.');
           if (hr.get('updatedAt') > conflict.get('at') || user.get('updatedAt') > conflict.get('at') || kyc.get('updatedAt') > conflict.get('at')) {
-            const current = evaluateSelfMatch({ user: { ...user.data(), uid: target }, userKyc: kyc.data(), hrByCode: hr.data() as HrStaffDoc });
+            const current = evaluateSelfMatch({ phone: saved.get('phone'), user: { ...user.data(), uid: target }, userKyc: kyc.data(), hrByCode: hr.data() as HrStaffDoc });
             if (!current.conflict || !sameDifference(conflict.data(), current.conflict))
               throw new Failure(409, 'Dữ liệu đã thay đổi. Vui lòng đối chiếu lại.');
           }
@@ -238,6 +297,7 @@ export default async function handler(req: Request, res: Response) {
             }
           }
           const row = hr.data() as HrStaffDoc;
+          if (row.phone) tx.set(saved.ref, contact(target, row.phone, uid, at, 'reconcile-admin'));
           tx.update(user.ref, { ...codePatch(code, at, true), fullName: row.name, displayName: row.name, employeeCodeConflict: false });
           tx.set(owner.ref, { uid: target, source: 'reconcile-admin', by: uid, at });
           tx.set(ref('userKyc', target), { uid: target, cccd: row.cccd, updatedBy: uid, updatedAt: at }, { merge: true });

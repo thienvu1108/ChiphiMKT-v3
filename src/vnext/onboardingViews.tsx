@@ -1,4 +1,5 @@
-import { lookupHr, matchSelf } from './hrApi';
+import { formatVnPhone } from '../../lib/vnext/phone';
+import { saveMyPhone, myContact, lookupHr, matchSelf } from './hrApi';
 import { normalizeEmployeeCode, EMPLOYEE_CODE_RE } from '../../lib/vnext/employeeCode';
 import { NameReqButton } from './nameRequest';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -39,15 +40,25 @@ export function RequestForm({ c, kind, initial, onDone, onDeptChange }: { c: VCt
   const [boUnit, setBoUnit] = useState<BoUnit | ''>((initial?.boUnit as any) || '');
   const [name, setName] = useState(initial?.name || c.name || '');
   const [employeeCode, setEmployeeCode] = useState(initial?.employeeCode || '');
+  const [manualPhone, setManualPhone] = useState<string>();
+  const [savedPhone, setSavedPhone] = useState('');
+  const [hrPhone, setHrPhone] = useState('');
+  const phone = manualPhone ?? formatVnPhone(savedPhone || hrPhone);
+  useEffect(() => {
+    let active = true;
+    if (kind === 'onboarding') void myContact().then(r => { if (active) setSavedPhone(r.phone); }).catch(() => {});
+    return () => { active = false; };
+  }, [kind, c.uid]);
   const [hint, setHint] = useState('');
   useEffect(() => {
-    setHint('');
+    setHint(''); setHrPhone('');
     const code = normalizeEmployeeCode(employeeCode);
     if (!EMPLOYEE_CODE_RE.test(code)) return;
     let active = true;
     const timer = setTimeout(() => {
-      lookupHr(code, true).then(hr => {
+      lookupHr(code, true, kind === 'onboarding').then(hr => {
         if (!active) return;
+        setHrPhone(hr.phone || '');
         if (hr.ok && !hr.hasAccount) {
           setName(prev => prev.trim() ? prev : hr.name);
           setHint('Khớp nhân sự: ' + hr.name + (dept === 'kd' ? ' · CCCD ' + hr.maskedCccd + ' sẽ điền sẵn ở Bước 2 nếu thông tin khớp.' : ''));
@@ -55,7 +66,7 @@ export function RequestForm({ c, kind, initial, onDone, onDeptChange }: { c: VCt
       }).catch(() => {});
     }, 350);
     return () => { active = false; clearTimeout(timer); };
-  }, [employeeCode, dept]);
+  }, [employeeCode, dept, kind]);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const teamsHere = useMemo(() => (blockId ? teamsOfBlock(c, blockId).filter(isTeamActive) : []), [c.teams, blockId]);
@@ -72,10 +83,15 @@ export function RequestForm({ c, kind, initial, onDone, onDeptChange }: { c: VCt
     if (position === 'gd_khoi' && alsoTeam) { const at = c.teams.find((x) => x.id === alsoTeam); r.alsoGdkdTeamId = alsoTeam; r.alsoGdkdTeamName = at?.name || ''; }
     if (kind === 'transfer') { r.fromTeamId = c.teamId; r.fromBlockId = blockOfTeam(c, c.teamId) || ''; }
     if (note.trim()) r.note = note.trim().slice(0, 500);
-    const err = validateRequest(r);
+    const err = validateRequest({ ...r, phone });
     if (err) return toast(err);
     setBusy(true);
-    try { await setDoc(doc(c.db, ACCESS_REQUESTS, c.uid), r); toast('Đã gửi yêu cầu'); onDone?.(); }
+    try {
+      if (kind === 'onboarding') await saveMyPhone(phone, 'onboarding');
+      await setDoc(doc(c.db, ACCESS_REQUESTS, c.uid), r);
+      toast('Đã gửi yêu cầu');
+      onDone?.();
+    }
     catch (e: any) { toast('Không gửi được: ' + (e?.code || e?.message)); }
     finally { setBusy(false); }
   }
@@ -129,9 +145,12 @@ export function RequestForm({ c, kind, initial, onDone, onDeptChange }: { c: VCt
           <p className="text-[12px] text-[var(--mh-text-2)]">Chọn đơn vị bạn trực thuộc.</p>
         </Field>
       )}
-      {kind === 'onboarding' && <Field label={dept === 'kd' ? 'Mã nhân viên *' : 'Mã nhân viên (không bắt buộc)'}>
+      {kind === 'onboarding' && <Field label="Mã nhân viên *">
         <Input value={employeeCode} placeholder="MH1234" onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEmployeeCode(e.target.value.toUpperCase())} />
         {hint && <p className="rounded bg-[var(--mh-surface-2)] p-2 text-sm">{hint}</p>}
+      </Field>}
+      {kind === 'onboarding' && <Field label="Số điện thoại *">
+        <Input type="tel" autoComplete="tel" placeholder="0912 345 678" value={phone} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setManualPhone(e.target.value)} />
       </Field>}
       <Field label="Họ tên"><Input value={name} onChange={(e: any) => setName(e.target.value)} data-testid="vn-name" /><p className="text-[12px] text-[var(--mh-text-2)]">Nhập họ tên đầy đủ có dấu.</p></Field>
       <Field label="Ghi chú (không bắt buộc)"><Input value={note} onChange={(e: any) => setNote(e.target.value)} /><p className="text-[12px] text-[var(--mh-text-2)]">Bổ sung thông tin để người duyệt xác nhận (có thể bỏ trống).</p></Field>
