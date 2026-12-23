@@ -1,3 +1,4 @@
+import { matchSelf } from './hrApi';
 import { isBoProfile, missingRequiredKyc } from '../../lib/vnext/onboarding';
 import { snapPending, snapExists } from '../lib/clientErrorFilter';
 /** B1 — Thông tin thanh toán (CCCD / STK / Chủ TK / Ngân hàng). Lưu ở userKyc/{uid}; GĐKD không đọc được (rules). */
@@ -35,6 +36,7 @@ export async function saveKyc(c: VCtx, uid: string, v: { cccd: string; bankAccou
   let t: any;
   try { await Promise.race([w, new Promise((_, rej) => { t = setTimeout(() => rej(new Error('timeout')), 20000); })]); }
   finally { clearTimeout(t); }
+  if (uid === c.uid) void matchSelf('apply', 'kyc', undefined, n.cccd).catch(() => {});
 }
 
 export function kycSaveErrorText(x: any): string {
@@ -72,6 +74,7 @@ export function useAllKyc(c: VCtx, enabled: boolean) {
 export function KycForm({ c, uid, initial, fullName, onDone, submitLabel = 'Lưu thông tin' }: { c: VCtx; uid: string; initial?: Partial<Kyc> | null; fullName: string; onDone?: () => void; submitLabel?: string }) {
   const init = accountsOf(initial);
   const [cccd, setCccd] = useState(initial?.cccd || '');
+  useEffect(() => { if (initial?.cccd) setCccd(prev => prev || initial.cccd); }, [initial?.cccd]);
   const [accs, setAccs] = useState<KycAccount[]>(init.length ? init : [{ id: 'a1', bankAccount: '', bankName: '', accountHolder: '' }]);
   const [def, setDef] = useState(defaultAccount(initial)?.id || 'a1');
   // Một tên chủ TK chung cho mọi tài khoản = tên của TK mặc định (TK khác chỉ đọc, tự đồng bộ).
@@ -137,7 +140,8 @@ export function KycForm({ c, uid, initial, fullName, onDone, submitLabel = 'Lưu
 /** Popup BẮT BUỘC khi đăng nhập: chưa khai đủ thì không dùng được hệ thống (không có nút đóng). */
 export function KycGate({ c }: { c: VCtx }) {
   const k = useMyKyc(c);
-  if (isBoProfile(c.profile || c.users.find((u: any) => uidOf(u) === c.uid)) || k === undefined || isKycComplete(k)) return null;
+  // ProfileUpdateGate đối chiếu CCCD trước khi yêu cầu thông tin ngân hàng.
+  if (isBoProfile(c.profile || c.users.find((u: any) => uidOf(u) === c.uid)) || !k?.cccd?.trim() || isKycComplete(k)) return null;
   return (
     <Overlay className="bg-[var(--mh-text)]/60 flex items-center justify-center p-3" testId="vn-kyc-gate" zClass="z-[1200]">
       <div role="dialog" aria-modal="true" className="w-full max-w-[460px] max-h-[min(90dvh,100%)] flex">

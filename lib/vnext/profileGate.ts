@@ -3,19 +3,21 @@
  * firestore.rules: selfRenameOk và selfEmployeeCodeOk có hasOnly riêng → KHÔNG ghi tên + mã trong cùng 1 update users/{uid};
  * khi cần cả hai UI ghi 2 batch tuần tự (tên trước, mã sau) — xem planProfileGateBatches.
  */
-import { needsEmployeeCode, normalizeEmployeeCode, EMPLOYEE_CODES } from './employeeCode.js';
+import { isEmployeeCodeExempt, needsEmployeeCode, normalizeEmployeeCode, EMPLOYEE_CODES } from './employeeCode.js';
 
-export type ProfileGateNeeds = { needName: boolean; needCode: boolean; any: boolean };
+export type ProfileGateNeeds = { needCccd?: boolean; needName: boolean; needCode: boolean; any: boolean };
 
 /** nameReq: nameUpdateRequests/{uid} (null/undefined = không có / đang tải). */
 export function profileGateNeeds(p: {
   nameReq: unknown;
+  kyc?: { cccd?: string } | null;
   profile: any;
   opts?: Parameters<typeof needsEmployeeCode>[1];
 }): ProfileGateNeeds {
   const needName = !!p.nameReq;
   const needCode = needsEmployeeCode(p.profile, p.opts || {});
-  return { needName, needCode, any: needName || needCode };
+  const needCccd = p.kyc !== undefined && !p.kyc?.cccd?.trim() && !p.opts?.vnGate && !isEmployeeCodeExempt(p.profile, p.opts);
+  return { needName, needCode, ...(p.kyc !== undefined ? { needCccd } : {}), any: needName || needCode || needCccd };
 }
 
 export function profileGateTitle(n: { needName: boolean; needCode: boolean }): string {

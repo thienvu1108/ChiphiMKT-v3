@@ -119,7 +119,7 @@ export const EXCEL_PCT_NOTE_COL = 'Ghi chú tỉ lệ';
 export const EXCEL_SUPPORT_NOTE_COL = 'Ghi chú hỗ trợ MKT';
 export const EXCEL_PCT_FALLBACK_NOTE = '* Không có lịch sử bao phủ kỳ — đang hiện tỉ lệ hiện tại';
 export function excelSupportPctFields(
-  p: PProj & { supportNote?: unknown },
+  p: PProj & { id?: string; supportNote?: unknown },
   bans: PBan[],
   period: string,
 ): { [EXCEL_PCT_COL]: number | ''; [EXCEL_PCT_NOTE_COL]: string; [EXCEL_SUPPORT_NOTE_COL]: string } {

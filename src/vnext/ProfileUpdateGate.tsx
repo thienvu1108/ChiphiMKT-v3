@@ -1,3 +1,5 @@
+import { KycForm, useMyKyc } from './KycViews';
+import { HrApiError, matchSelf, type SelfPreview } from './hrApi';
 /**
  * Popup CHẶN gộp «Cập nhật họ tên» + «Cập nhật Mã nhân viên»: không đóng, không «Để sau», Esc / nền không đóng.
  * Chỉ hiện ô cần thiết. Ghi tuần tự 2 batch (tên → mã) vì firestore.rules có hasOnly riêng cho từng nhánh.
@@ -45,10 +47,29 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
     return () => { clearInterval(i); clearTimeout(t0); };
   }, []);
 
-  const needs = profileGateNeeds({ nameReq: r, profile, opts: codeOpts });
+  const kyc = useMyKyc(c);
+  const [cccd, setCccd] = useState('');
+  const [manualKyc, setManualKyc] = useState(false);
+  const [preview, setPreview] = useState<SelfPreview>();
+  const needs = profileGateNeeds({ nameReq: r, profile, opts: codeOpts, kyc });
+  const needCccd = allowCode && needs.needCccd;
   const needName = needs.needName;
   const needCode = needs.needCode && allowCode;
-  if (!result && (blocked || (!needName && !needCode))) return null;
+  const lookupCode = normalizeEmployeeCode(needCode ? raw : profile.employeeCode);
+  useEffect(() => {
+    setPreview(undefined);
+    if (blocked || (!needCode && !needCccd) || (validateEmployeeCode(lookupCode) && !/^\d{12}$/.test(cccd || kyc?.cccd || ''))) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void matchSelf('preview', 'profile-gate', lookupCode || undefined, cccd || undefined).then(m => {
+        if (!active) return;
+        setPreview(m);
+        if (m.verified && needCode && !lookupCode) setRaw(m.code);
+      }).catch(() => {});
+    }, 350);
+    return () => { active = false; clearTimeout(timer); };
+  }, [blocked, needCode, needCccd, lookupCode, cccd, kyc?.cccd]);
+  if (blocked || (!result && (!needName && !needCode && !needCccd))) return null;
 
   const code = buildEmployeeCodeWrites(c.uid, raw, '').code;
   const codeErr = raw.trim() ? validateEmployeeCode(raw) : '';
@@ -59,10 +80,11 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
       if (cleanName(name) === cleanName(r!.oldName || '')) return toast('Vui lòng nhập họ tên khác tên hiện tại (đủ họ tên có dấu).', 'err');
     }
     if (needCode) { const e = validateEmployeeCode(raw); if (e) return toast(e, 'err'); }
+    if (needCccd && !/^\d{12}$/.test(cccd) && (cccd || !preview?.willFill.includes('cccd'))) return toast('Nhập đủ 12 số CCCD', 'err');
     setBusy(true);
     let step: 'name' | 'code' = 'name';
     try {
-      for (step of planProfileGateBatches({ needName, needCode })) {
+      for (step of planProfileGateBatches({ needName, needCode: needCode || !!needCccd })) {
         if (step === 'name') {
           const b = writeBatch(c.db);
           const aref = doc(collection(c.db, 'auditLogs'));
@@ -83,11 +105,19 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
           onNameDone?.(userPatch.fullName);
         } else {
           const at = new Date().toISOString();
-          const w = buildEmployeeCodeWrites(c.uid, raw, at);
-          const b = writeBatch(c.db);
-          b.set(doc(c.db, w.codeRef.collection, w.codeRef.id), w.codeDoc);
-          b.update(doc(c.db, 'users', c.uid), w.userPatch);
-          await b.commit();
+          const w = buildEmployeeCodeWrites(c.uid, lookupCode, at);
+          try {
+            const saved = await matchSelf('apply', 'profile-gate', lookupCode || undefined, needCccd ? cccd || undefined : undefined);
+            if (saved.conflict) toast('Thông tin lệch đã chuyển Admin duyệt');
+          } catch (err) {
+            if (!(err instanceof HrApiError) || err.status !== 503) throw err;
+            if (needCccd) { setManualKyc(true); return; }
+            const b = writeBatch(c.db);
+            b.set(doc(c.db, w.codeRef.collection, w.codeRef.id), w.codeDoc);
+            b.update(doc(c.db, 'users', c.uid), w.userPatch);
+            await b.commit();
+          }
+          if (!needCode) continue;
           toast('Đã lưu Mã nhân viên ' + w.code);
           onCodeDone?.(w.code, at);
           setResult({ code: w.code, loading: true, matches: null });
@@ -111,6 +141,15 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
       else toast('Không lưu được: ' + (ex?.code || ex?.message), 'err');
     } finally { setBusy(false); }
   }
+
+  if (manualKyc && needCccd) return (
+    <Overlay className="bg-[var(--mh-text)]/60 flex items-center justify-center p-3" testId="vn-profile-gate" zClass="z-[1200]">
+      <Card className="p-4 max-w-lg max-h-[90dvh] overflow-y-auto">
+        <p className="mb-3">Chưa thể đối chiếu tự động. Vui lòng nhập thông tin thanh toán.</p>
+        <KycForm c={c} uid={c.uid} initial={{ ...kyc, cccd }} fullName={oldName} />
+      </Card>
+    </Overlay>
+  );
 
   if (result) {
     const ok = !!result.matches?.length;
@@ -146,7 +185,7 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
     );
   }
 
-  const title = profileGateTitle({ needName, needCode });
+  const title = needCccd ? 'Cập nhật thông tin tài khoản' : profileGateTitle({ needName, needCode });
   return (
     <Overlay className="bg-[var(--mh-text)]/60 flex items-center justify-center p-3" testId="vn-profile-gate" zClass="z-[1200]">
       <div role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-[460px] max-h-[min(90dvh,100%)] flex">
@@ -180,6 +219,11 @@ export function ProfileUpdateGate({ c, codeOpts, allowCode = true, onNameDone, o
                 : <div className="text-[12px] mt-1 text-[var(--mh-text-3)]">Gồm chữ MH + 3–5 chữ số (có thể kèm 1 chữ cái cuối). Mỗi mã chỉ dùng cho 1 tài khoản.</div>}
             </div>
           )}
+          {needCccd && <Field label="Số CCCD">
+            <Input inputMode="numeric" maxLength={12} value={cccd} placeholder={preview?.verified ? preview.maskedCccd : 'Nhập 12 chữ số'}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCccd(e.target.value.replace(/\D/g, ''))} />
+          </Field>}
+          {preview && <p className="text-sm mt-2" role="status">{preview.codeTaken ? 'Mã NV đã có chủ sở hữu' : preview.conflict ? preview.conflict.reason + ' · Cần Admin duyệt' : preview.verified ? 'Khớp ' + preview.name + ' · ' + preview.maskedCccd : ''}</p>}
           <div className="flex justify-end mt-3">
             <Btn primary disabled={busy || (needCode && (!raw.trim() || !!codeErr))} onClick={save} data-testid="vn-profile-gate-save">{busy ? 'Đang lưu…' : 'Lưu và tiếp tục'}</Btn>
           </div>

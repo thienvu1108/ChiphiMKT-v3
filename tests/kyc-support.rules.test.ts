@@ -15,7 +15,7 @@ const LID = 'u_2026-11_T1_P1_u1', LID2 = 'u_2026-11_T2_P1_u2';
 const SUP = (by: string, over: any = {}) => {
   const status = over.status ?? 'approved';
   const { banStatus: _b, ...rest } = over;
-  return { lineId: LID, period: '2026-11', ownerUid: 'u1', teamId: 'T1', blockId: 'B1', projectId: 'P1', amount: 5000000, status: 'approved', decidedBy: by, decidedByName: by, decidedAt: 'x', history: [], ...(status === 'approved' ? { banStatus: 'pending' } : {}), ...rest, status };
+  return { lineId: LID, period: '2026-11', ownerUid: 'u1', teamId: 'T1', blockId: 'B1', projectId: 'P1', amount: 5000000, decidedBy: by, decidedByName: by, decidedAt: 'x', history: [], ...(status === 'approved' ? { banStatus: 'pending' } : {}), ...rest, status };
 };
 beforeAll(async () => { env = await initializeTestEnvironment({ projectId: 'demo-kyc', firestore: { rules: RULES, host: H, port: Number(P) } }); });
 afterAll(async () => { await env?.cleanup(); });

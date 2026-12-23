@@ -20,6 +20,7 @@ export type CoLookupCtx = {
   index?: Pick<CoreIndex, 'projectsOfCode' | 'codesOfProject' | 'namesOfCode'> | null;
   /** mã (đã chuẩn hoá) → doc employeeCodes */
   employeeCodes?: Map<string, { uid?: string; name?: string }> | null;
+  hr?: CoMember;
   retired?: Set<string> | null;
   ownCode?: string;
   existingCodes?: string[];
@@ -51,10 +52,11 @@ export function lookupCoMember(rawCode: unknown, ctx: CoLookupCtx): CoLookupResu
   if (ctx.retired?.has(code)) return { ok: false, error: 'retired', code };
   const inCore = !!ctx.index?.projectsOfCode.get(code)?.size;
   const acc = ctx.employeeCodes?.get(code);
-  const hasAccount = !!acc?.uid;
-  if (!inCore && !acc) return { ok: false, error: 'notFound', code };
+  const hr = ctx.hr?.code === code ? ctx.hr : undefined;
+  const hasAccount = !!acc?.uid || !!hr?.hasAccount;
+  if (!inCore && !acc && !hr) return { ok: false, error: 'notFound', code };
   const coreName = ctx.index?.namesOfCode.get(code)?.[0] || '';
-  const name = String(coreName || acc?.name || '').trim();
+  const name = String(coreName || acc?.name || hr?.name || '').trim();
   return { ok: true, member: { code, name, hasAccount }, core: isCoreOf(ctx.index, code, ctx.projectId) };
 }
 

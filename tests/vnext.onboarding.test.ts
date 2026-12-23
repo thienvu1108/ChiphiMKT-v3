@@ -25,7 +25,7 @@ describe('validate / role', () => {
   it('bắt buộc theo nhánh', () => {
     expect(validateRequest({ dept: 'kd', position: 'nvkd', blockId: 'B1', name: 'a' })).toBe('Chọn Phòng Kinh doanh');
     expect(validateRequest({ dept: 'bo', position: 'bo_nhan_vien', name: 'a' })).toBe('Chọn Ban KD hoặc Phòng Digital');
-    expect(validateRequest({ dept: 'kd', position: 'tro_ly_khoi', blockId: 'B1', name: 'a' })).toBeNull();
+    expect(validateRequest({ dept: 'kd', position: 'tro_ly_khoi', blockId: 'B1', name: 'a', employeeCode: 'MH123' })).toBeNull();
     expect(validateRequest({ dept: 'bo', position: 'nvkd', name: 'a' })).toBe('Chức vụ không hợp lệ');
   });
   it('BO giữ role đang có', () => {
