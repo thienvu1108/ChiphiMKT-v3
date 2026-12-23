@@ -52,7 +52,7 @@ it('aligns the November header, view row and totals across all 31 columns', () =
   expect(totals[0].colSpan).toBe(7);
   const stickyCells = totals.filter((cell) => cell.classes.some((name) => /(?:^|:)sticky$/.test(name)));
   expect(stickyCells).toEqual(totals.slice(-1));
-  expect(stickyCells[0].classes).toContain('md:right-0');
+  expect(stickyCells[0].classes).toContain('lg:right-0');
   expect(totals[0].html).toMatch(/^<div class="sticky left-2 inline-block text-left"><div data-testid="vn-acc-footer-total">/);
 
   const group = top.findIndex((cell) => cell.html === 'TIỀN TRÊN HÓA ĐƠN');

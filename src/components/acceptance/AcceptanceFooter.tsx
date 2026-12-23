@@ -143,7 +143,7 @@ export const AcceptanceFooter: React.FC<FooterProps> = React.memo(({ records, fo
 
         {/* Col AB, AC, Actions */}
         <TableCell colSpan={2} className="bg-[var(--mh-surface-2)]"></TableCell>
-        <TableCell className="md:sticky md:right-0 bg-[var(--mh-surface-2)] md:shadow-l"></TableCell>
+        <TableCell className="lg:sticky lg:right-0 bg-[var(--mh-surface-2)] lg:shadow-l"></TableCell>
       </TableRow>
     </TableFooter>
   );
