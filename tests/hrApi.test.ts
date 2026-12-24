@@ -10,6 +10,13 @@ const mock = vi.hoisted(() => {
     return { ref: path, exists: data.has(path), data: () => data.get(path), get: (field: string) => data.get(path)?.[field] };
   }
   const write = (path: string, value: unknown) => writes.push({ path, value });
+  function query(col: string, filters: [string, unknown][] = []) {
+    return {
+      where: (field: string, _op: string, value: unknown) => query(col, [...filters, [field, value]]),
+      limit: (n: number) => ({ size: Math.min(n, [...data].filter(([path, d]) =>
+        path.startsWith(col + '/') && filters.every(([k, v]) => d[k] === v)).length) }),
+    };
+  }
   const tx = { get: snapshot, getAll: (...paths: string[]) => paths.map(snapshot), update: write, create: write, set: write };
   const db = {
     batch: () => {
@@ -19,6 +26,7 @@ const mock = vi.hoisted(() => {
     },
     doc: (path: string) => ({ get: async () => snapshot(path), toString: () => path }),
     collection: (col: string) => ({
+      ...query(col),
       select: () => ({ get: () => ({ docs: [...data.keys()].filter(path => path.startsWith(col + '/'))
         .map(path => ({ ...snapshot(path), id: path.split('/')[1] })) }) }),
       doc: (id: string) => {
@@ -26,7 +34,7 @@ const mock = vi.hoisted(() => {
       return { get: async () => snapshot(path), toString: () => path };
     }, add: (value: unknown) => write(col, value) }),
     runTransaction: (callback: (t: typeof tx) => unknown) => callback({
-      ...tx, get: ref => snapshot(String(ref)), getAll: (...refs) => refs.map(ref => snapshot(String(ref))),
+      ...tx, get: ref => typeof ref === "object" && ref && "size" in ref ? ref : snapshot(String(ref)), getAll: (...refs) => refs.map(ref => snapshot(String(ref))),
       update: (ref, value) => write(String(ref), value), set: (ref, value) => write(String(ref), value),
       create: (ref, value) => write(String(ref), value),
     }),
@@ -51,6 +59,37 @@ describe('HR API', () => {
     mock.data.clear(); mock.writes.length = 0;
     mock.data.set('users/self', { role: 'user', fullName: name });
     mock.data.set('hrStaff/' + code, { code, name, cccd });
+  });
+  const bulk = (conflictIds: unknown, decision = 'keep_user') => post('resolve-conflicts-bulk', { conflictIds, decision });
+  it.each(['mod', 'accountant', 'user'])('denies bulk for %s', async role => {
+    mock.data.set('users/self', { role });
+    expect((await bulk(['a'])).status).toBe(403);
+    expect(mock.writes).toHaveLength(0);
+  });
+  it('validates before deduplication', async () => {
+    mock.data.set('users/self', { role: 'admin' });
+    for (const ids of [null, 'a', [], [' '], [42], ['a/b'], Array(51).fill('a')])
+      expect((await bulk(ids)).status).toBe(400);
+    expect((await bulk(['a'], 'bad')).status).toBe(400);
+  });
+  it('checks peers outside the request, skips stale rows and audits only successful decisions', async () => {
+    mock.data.set('users/self', { role: 'super_admin' });
+    const add = (id: string, uid: string, code: string, reason = 'Lệch họ tên') =>
+      mock.data.set('hrConflicts/' + id, { uid, code, reason, status: 'pending', at: 1 });
+    add('a', 'self', code);
+    add('b', 'u', 'MH124', 'Nhiều tài khoản hoặc mã trùng khớp');
+    add('c', 'v', 'MH124');
+    add('d', 'v', 'MH125');
+    add('e', 'w', 'MH126');
+    mock.data.set('hrConflicts/done', { status: 'keep_user' });
+    mock.data.set('hrConflicts/error', { status: 'pending', get reason() { throw new Error(cccd); } });
+    const result = await bulk(['error', 'a', 'a', 'b', 'c', 'd', 'done', 'e'], 'apply_hr');
+    expect(result.result).toMatchObject({ ok: true, succeeded: ['a'], failed: [{ id: 'error', reason: 'Không thể xử lý dòng này' }],
+      skipped: expect.arrayContaining(['b', 'c', 'd', 'done', 'e'].map(id => expect.objectContaining({ id, reason: expect.any(String) }))) });
+    expect(mock.writes.filter(w => w.path.startsWith('auditLogs/'))).toHaveLength(1);
+    expect(mock.writes.find(w => w.path === 'userKyc/self')?.value).toMatchObject({ cccd });
+    expect((await bulk(['b', 'c'])).result).toEqual({ ok: true, succeeded: ['b', 'c'], failed: [], skipped: [] });
+    expect(mock.writes.find(w => w.path === 'hrConflicts/b')?.value).toMatchObject({ status: 'keep_user' });
   });
   it('limits lookup phone disclosure to explicit authorized requests', async () => {
     const phone = '0912345678';

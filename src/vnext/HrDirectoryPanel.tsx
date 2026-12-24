@@ -1,12 +1,13 @@
+import { categories, reviewRows, planReview, separateReason, type Category, type Decision, type ReviewResult } from '../../lib/vnext/hrReview';
 import { loadXlsx } from '../lib/loadXlsx';
 import React, { useEffect, useState } from 'react';
 import { canManageHrDirectory, parseHrWorkbook, type HrConflictDoc, type HrImportPreview, type HrImportRow } from '../../lib/vnext/hrStaff';
 import { employeeCodeStatusLabel, normalizeEmployeeCode } from '../../lib/vnext/employeeCode';
 import { foldText } from '../../lib/vnext/coreTeam';
 import type { VCtx } from './ctx';
-import { Btn, Card, Field, Input, Kpi, Select } from './ui';
+import { Btn, Card, Field, Input, Kpi, Modal, Select } from './ui';
 import { EmpCodeReconcile } from './EmpCodeReconcile';
-import { hrApi, type StaffView } from './hrApi';
+import { hrApi, resolveBulk, type StaffView } from './hrApi';
 
 import { formatVnPhone, normalizeVnPhone } from '../../lib/vnext/phone';
 
@@ -28,6 +29,33 @@ export function HrDirectoryPanel({ c, reconcile }: { c: VCtx; reconcile: boolean
   const [form, setForm] = useState<typeof blank>(), [editing, setEditing] = useState(false);
   const [limit, setLimit] = useState(100);
 
+  const [search, setSearch] = useState(''), [category, setCategory] = useState<Category>('all');
+  const [selected, select] = useState(new Set<string>());
+  const [decision, confirm] = useState<Decision>();
+  const [report, setReport] = useState<ReviewResult & { labels: Map<string, string> }>();
+  const staff = new Map(rows.map(r => [r.code, r.name]));
+  const accounts = new Map(c.users.map(u => [u.uid || u.id, u]));
+  const matches = reviewRows(conflicts, search, d => {
+    const user = accounts.get(d.uid);
+    return [staff.get(d.code), user?.fullName, user?.email, d.uid].join(' ');
+  });
+  const shown = matches.filter(d => category === 'all' || d.category === category);
+  const plan = planReview(shown, selected, decision || 'keep_user');
+  const count = plan.chosen.length;
+  const actionLabel = decision === 'apply_hr' ? 'Cập nhật theo file' : 'Giữ dữ liệu hiện tại';
+  async function submitBulk() {
+    if (!manage || !decision || busy || !count) return;
+    confirm(undefined);
+    setReport(undefined);
+    await run(async () => {
+      const result = await resolveBulk(plan.ids, decision);
+      result.skipped.unshift(...plan.skipped);
+      setReport({ ...result, labels: new Map(plan.chosen.map(d => [d.id, d.code + ' · ' + (accounts.get(d.uid)?.fullName || d.uid)])) });
+      select(new Set());
+      await load();
+    });
+  }
+
   async function run(task: () => Promise<void>) {
     setBusy(true); setError('');
     try { await task(); }
@@ -36,7 +64,7 @@ export function HrDirectoryPanel({ c, reconcile }: { c: VCtx; reconcile: boolean
   }
   async function load() {
     const [list, pending] = await Promise.all([hrApi<{ rows: StaffView[] }>('list'), hrApi<{ conflicts: HrConflictDoc[] }>('conflicts')]);
-    setRows(list.rows); setConflicts(pending.conflicts); setVisible(undefined);
+    select(new Set()); setRows(list.rows); setConflicts(pending.conflicts); setVisible(undefined);
   }
   useEffect(() => { void run(load); }, []);
   useEffect(() => {
@@ -84,10 +112,59 @@ export function HrDirectoryPanel({ c, reconcile }: { c: VCtx; reconcile: boolean
     {error && <p role="alert" className="text-[var(--mh-err)]">{error}</p>}
     {tab === 2 && manage && <EmpCodeReconcile c={c} users={c.users} onClose={() => setTab(0)} />}
     {tab === 1 && <div className="space-y-2">
-      {!conflicts.length && !busy && <p>Không có sai lệch chờ duyệt.</p>}
-      {conflicts.map(d => <Card key={d.id} className="p-4 space-y-2">
-        <b>{d.code} · {d.reason}</b>
-        <p>{rows.find(r => r.code === d.code)?.name} · {c.users.find(u => (u.uid || u.id) === d.uid)?.fullName || d.uid}</p>
+      <Input placeholder="Tìm mã NV, họ tên, email, giá trị tài khoản hoặc file…" value={search}
+        onChange={(e: React.ChangeEvent<HTMLInputElement>) => { setSearch(e.target.value); select(new Set()); }} />
+      <div className="flex flex-wrap gap-2">
+        {(Object.keys(categories) as Category[]).map(key => {
+          const n = key === 'all' ? matches.length : matches.filter(d => d.category === key).length;
+          return <button key={key} aria-pressed={category === key}
+            className="rounded-full border px-3 min-h-11 aria-pressed:bg-blue-700 aria-pressed:text-white"
+            onClick={() => { setCategory(key); select(new Set()); }}>
+            {categories[key]} <span className="rounded-full bg-black/10 px-2 font-semibold">{n}</span>
+          </button>;
+        })}
+      </div>
+      {manage && report && <Card className="p-3 break-words">
+        <p role="status">Thành công {report.succeeded.length} · Bỏ qua {report.skipped.length} · Lỗi {report.failed.length}</p>
+        {!!(report.skipped.length + report.failed.length) && <details>
+          <summary className="cursor-pointer py-2">Xem lý do</summary>
+          {(['skipped', 'failed'] as const).map(key => report[key].map(item =>
+            <p key={item.id}>{key === 'failed' ? 'Lỗi' : 'Bỏ qua'} · {report.labels.get(item.id)} · {item.reason}</p>))}
+        </details>}
+      </Card>}
+      {manage && !!shown.length && <Card className="p-3 flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2 min-h-11 cursor-pointer">
+          <input type="checkbox" className="size-5" disabled={busy} checked={plan.all}
+            ref={el => { if (el) el.indeterminate = count > 0 && !plan.all; }}
+            onChange={e => select(new Set(e.target.checked ? shown.map(d => d.id) : []))} />
+          Chọn tất cả ({shown.length})
+        </label>
+        <b>Đã chọn {count}</b>
+        {!!count && <>
+          <Btn disabled={busy} primary onClick={() => confirm('apply_hr')}>Cập nhật theo file ({count})</Btn>
+          <Btn disabled={busy} onClick={() => confirm('keep_user')}>Giữ dữ liệu hiện tại ({count})</Btn>
+          <Btn disabled={busy} onClick={() => select(new Set())}>Bỏ chọn</Btn>
+        </>}
+      </Card>}
+      {manage && <Modal open={!!decision} title="Xác nhận xử lý hàng loạt" onClose={() => confirm(undefined)}
+        footer={<><Btn onClick={() => confirm(undefined)}>Hủy</Btn><Btn primary disabled={busy || !count} onClick={submitBulk}>Xác nhận</Btn></>}>
+        <b>{actionLabel} cho {count} dòng đã chọn?</b>
+        {decision === 'apply_hr' && <p>Áp dụng {plan.ids.length} dòng · Bỏ qua {plan.skipped.length} dòng.
+          {!!plan.skipped.length && ' ' + separateReason + '.'}</p>}
+      </Modal>}
+      {!shown.length && !busy && <p>{conflicts.length ? 'Không có kết quả phù hợp.' : 'Không có sai lệch chờ duyệt.'}</p>}
+      {shown.map(d => <Card key={d.id} className="p-4 space-y-2 [overflow-wrap:anywhere]">
+        <label className="flex gap-3 items-center min-h-11">
+          {manage && <input type="checkbox" disabled={busy} className="size-5 shrink-0" checked={selected.has(d.id)}
+            onChange={e => {
+              const next = new Set(selected);
+              if (e.target.checked) next.add(d.id); else next.delete(d.id);
+              select(next);
+            }} />}
+          <b>{d.code} · {d.reason || categories[d.category]}</b>
+        </label>
+        {d.separate && <p className="font-semibold text-[var(--mh-err)]">Cần xử lý riêng khi cập nhật theo file</p>}
+        <p>{staff.get(d.code)} · {accounts.get(d.uid)?.fullName || d.uid}</p>
         <p>Tài khoản: {d.kind === 'phone' ? formatVnPhone(d.userValue) : d.userValue || '—'} · File: {d.kind === 'phone' ? formatVnPhone(d.hrValue) : d.hrValue || '—'}</p>
         {manage && <div className="flex flex-wrap gap-2">
           <Btn disabled={busy} onClick={() => resolve(d.id, 'keep_user')}>Giữ dữ liệu tài khoản</Btn>

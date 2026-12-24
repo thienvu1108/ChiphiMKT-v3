@@ -1,3 +1,4 @@
+import { batches, type Decision, type ReviewResult } from '../../lib/vnext/hrReview';
 import { auth } from '../firebase';
 import type { HrConflictDoc, HrDirectoryDoc } from '../../lib/vnext/hrStaff';
 import type { EmployeeCodeStatus } from '../../lib/vnext/employeeCode';
@@ -30,3 +31,20 @@ export const matchSelf = (mode: 'preview' | 'apply', context: 'onboarding' | 'pr
 export const myContact = () => hrApi<{ phone: string }>('my-contact');
 export const saveMyPhone = (phone: string, context: 'onboarding' | 'profile-gate' | 'account') =>
   hrApi<{ phone: string }>('save-my-phone', { phone, context });
+
+
+export async function resolveBulk(ids: string[], decision: Decision) {
+  const result: ReviewResult = { succeeded: [], skipped: [], failed: [] };
+  for (const conflictIds of batches(ids)) {
+    try {
+      const part = await hrApi<ReviewResult>('resolve-conflicts-bulk', { conflictIds, decision });
+      result.succeeded.push(...part.succeeded);
+      result.skipped.push(...part.skipped);
+      result.failed.push(...part.failed);
+    } catch (e) {
+      const reason = e instanceof HrApiError && e.status === 429 ? 'Quá nhiều yêu cầu, thử lại sau một phút' : 'Chưa xác nhận được kết quả, hãy tải lại';
+      result.failed.push(...conflictIds.map(id => ({ id, reason })));
+    }
+  }
+  return result;
+}

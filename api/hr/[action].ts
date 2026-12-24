@@ -1,3 +1,4 @@
+import { ambiguousReason, separateReason } from '../../lib/vnext/hrReview.js';
 import { normalizeVnPhone, isValidVnPhone } from '../../lib/vnext/phone.js';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, type DocumentData, type Firestore, type WriteBatch } from 'firebase-admin/firestore';
@@ -74,7 +75,7 @@ async function importRows(db: Firestore, rows: HrImportRow[], dryRun: boolean, a
       const match = evaluateSelfMatch({ phone: saved?.get('phone'), user: { ...u.data(), uid }, userKyc: k?.data(), hrByCode: row, codeOwnerUid: owner });
       const ambiguous = candidates.size > 1 || claimed.has(uid) || (current !== code && incomingCodes.has(current));
       if (match.conflict || ambiguous || !match.verified) {
-        const diff = match.conflict || { kind: 'code', reason: 'Nhiều tài khoản hoặc mã trùng khớp', userValue: current, hrValue: code };
+        const diff = match.conflict || { kind: 'code', reason: ambiguousReason, userValue: current, hrValue: code };
         const id = conflictId(code, uid), prev = decisions.get(id);
         if (prev?.get('status') === 'keep_user' && sameDifference(prev.data(), diff)) continue;
         preview.conflicts++;
@@ -270,14 +271,21 @@ export default async function handler(req: Request, res: Response) {
       if (errors.length || !rows.length) return fail(400, errors[0]?.reason || 'Không có dữ liệu');
       return res.json(await importRows(db, rows, !single && body.dryRun, uid, single, String(body.fileName || '')));
     }
-    if (action === 'resolve-conflict') {
-      const { conflictId: key, decision } = body;
-      if (!['keep_user', 'apply_hr'].includes(decision) || typeof key !== 'string' || !key || key.includes('/')) return fail(400, 'Lựa chọn không hợp lệ');
-      await db.runTransaction(async tx => {
+    const resolveOne = (key: string, decision: string, bulk: boolean) =>
+      db.runTransaction(async tx => {
         const conflict = await tx.get(ref(HR_CONFLICTS, key));
         if (conflict.get('status') !== 'pending') throw new Failure(409, 'Yêu cầu đã xử lý');
         const { uid: target, code } = conflict.data()!;
         if (decision === 'apply_hr') {
+          if (bulk) {
+            if (conflict.get('reason') === ambiguousReason) throw new Failure(409, separateReason);
+            const pending = db.collection(HR_CONFLICTS).where('status', '==', 'pending');
+            const peers = await Promise.all([
+              tx.get(pending.where('code', '==', code).limit(2)),
+              tx.get(pending.where('uid', '==', target).limit(2)),
+            ]);
+            if (peers.some(q => q.size > 1)) throw new Failure(409, separateReason);
+          }
           const [saved, hr, user, owner, kyc] = await tx.getAll(ref(CONTACTS, target), ref(HR_STAFF, code), ref('users', target), ref('employeeCodes', code), ref('userKyc', target));
           if (hr.get('phone') && saved.get('updatedAt') > conflict.get('at') && saved.get('phone') !== hr.get('phone'))
             throw new Failure(409, 'Số điện thoại đã thay đổi. Vui lòng đối chiếu lại.');
@@ -305,9 +313,33 @@ export default async function handler(req: Request, res: Response) {
           tx.set(ref(HR_DIRECTORY, code), directory(row, target));
         }
         tx.update(conflict.ref, { status: decision, decidedAt: at, decidedBy: uid, note: String(body.note || '').slice(0, 500) });
-        tx.create(db.collection('auditLogs').doc(), { action: 'HR_RESOLVE_CONFLICT', code, actorUid: uid, decision, at });
+        tx.create(db.collection('auditLogs').doc(), { action: 'HR_RESOLVE_CONFLICT', code, actorUid: uid, decision, at, ...(bulk ? { bulk } : {}) });
       });
+    if (action === 'resolve-conflict') {
+      const { conflictId: key, decision } = body;
+      if (!['keep_user', 'apply_hr'].includes(decision) || typeof key !== 'string' || !key || key.includes('/')) return fail(400, 'Lựa chọn không hợp lệ');
+      await resolveOne(key, decision, false);
       return res.json({ ok: true });
+    }
+    if (action === 'resolve-conflicts-bulk') {
+      const { conflictIds, decision } = body;
+      if (!['keep_user', 'apply_hr'].includes(decision) || !Array.isArray(conflictIds) ||
+          !conflictIds.length || conflictIds.length > 50 ||
+          conflictIds.some(id => typeof id !== 'string' || !id.trim() || id.includes('/')))
+        return fail(400, 'Lựa chọn không hợp lệ');
+      const succeeded: string[] = [], skipped: { id: string; reason: string }[] = [], failed: typeof skipped = [];
+      const ids = [...new Set<string>(conflictIds)];
+      async function processOne(id: string) {
+        try {
+          await resolveOne(id, decision, true);
+          succeeded.push(id);
+        } catch (err) {
+          if (err instanceof Failure && err.status === 409) skipped.push({ id, reason: err.message });
+          else failed.push({ id, reason: 'Không thể xử lý dòng này' });
+        }
+      }
+      for (let i = 0; i < ids.length; i += 5) await Promise.all(ids.slice(i, i + 5).map(processOne));
+      return res.json({ ok: true, succeeded, skipped, failed });
     }
     return fail(404, 'Không tìm thấy chức năng');
   } catch (err) {
