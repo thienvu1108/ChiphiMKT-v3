@@ -8,7 +8,9 @@ export type StaffView = HrDirectoryDoc & { phone: string;
   account?: { uid: string; name: string; email: string; employeeCodeStatus: EmployeeCodeStatus };
 };
 export type SelfPreview = { phone: string; code: string; name?: string; maskedCccd?: string; codeTaken: boolean; verified: boolean; willFill: string[]; conflict?: Pick<HrConflictDoc, 'reason'> };
-type Lookup = { phone?: string; ok: boolean; error?: string; code: string; name: string; hasAccount: boolean; maskedCccd?: string };
+export type Lookup = Partial<import('../../lib/vnext/memberUnitLabel').MemberUnit> & {
+  phone?: string; ok: boolean; error?: string; code: string; name: string; hasAccount: boolean; maskedCccd?: string;
+};
 
 export class HrApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
