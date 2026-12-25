@@ -16175,7 +16175,7 @@ export default function AuthenticatedApp() {
                 <VnErrorBoundary><React.Suspense fallback={<VnFallback />}><VnBanSupportPct key={currentActiveBanKd?.id || 'none'} c={vctx} ban={currentActiveBanKd} /></React.Suspense></VnErrorBoundary>
               )}
               {activeTab === 'bankd-mgmt' && bankdSubTab === 'bankd-coreteam' && canCoreTeamView && !(isTruongBanKd && userAllowedBanKds.length === 0) && (
-                <VnErrorBoundary><React.Suspense fallback={<VnFallback />}><VnCoreTeam c={vctx} allowedBans={userAllowedBanKds} /></React.Suspense></VnErrorBoundary>
+                <VnErrorBoundary><React.Suspense fallback={<VnFallback />}><VnCoreTeam c={vctx} /></React.Suspense></VnErrorBoundary>
               )}
               {activeTab === 'bankd-mgmt' && !['bankd-weekly', 'bankd-projects', 'bankd-pct', 'bankd-coreteam', 'bankd-overview'].includes(bankdSubTab) && !((isTruongBanKd || isPhoBanKd) && userAllowedBanKds.length === 0) && (
                 <BanKdManagementView
