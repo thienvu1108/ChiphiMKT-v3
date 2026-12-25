@@ -18,23 +18,22 @@ import { EmpCodeNameSyncButton } from './EmpCodeNameSync';
 import { useCoreTeamIndex } from './useCoreTeamIndex';
 import { coreProjectsOfCode, reconcileCoreLinks } from '../../lib/vnext/coreTeamIndex';
 
-const norm = (s?: string) => (s || '').toLowerCase().trim();
-const projectsOfBan = (c: VCtx, ban: any) => c.projects.filter((p: any) => !p.deleted && (p.banKdId === ban.id || (!p.banKdId && p.banKdName && norm(p.banKdName) === norm(ban.name))));
+import { canSeeAllCoreTeamBans, coreTeamProjectsOfBan, resolveUserCoreTeamBans } from '../../lib/vnext/coreTeamScope';
 
 type Form = { oldCode: string | null; oldName?: string; code: string; name: string; deptCode: string; khoiCode: string; banName: string };
 
-export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] }) {
+export function CoreTeamPanel({ c }: { c: VCtx }) {
   const admin = isAdm(c);
-  const seeAll = admin || c.role === 'mod' || c.role === 'accountant';
-  const bans = useMemo(() => (seeAll ? c.banKds : allowedBans).filter(Boolean), [seeAll, c.banKds, allowedBans]);
+  const seeAll = canSeeAllCoreTeamBans(c.role);
+  const bans = useMemo(() => resolveUserCoreTeamBans(c), [c]);
   const [banId, setBanId] = useState('');
   const ban = bans.find((b: any) => b.id === banId) || bans[0] || null;
-  const projects = useMemo(() => (ban ? projectsOfBan(c, ban).sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), 'vi')) : []), [c.projects, ban]);
+  const projects = useMemo(() => (ban ? coreTeamProjectsOfBan(c.projects, ban).sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), 'vi')) : []), [c.projects, ban]);
   const [pid, setPid] = useState('');
   const project = projects.find((p: any) => p.id === pid) || projects[0] || null;
 
   const [allDocs, setAllDocs] = useState<Record<string, CoreTeamDoc>>({});   // Admin: toàn bộ coreTeam (~36 doc)
-  const [one, setOne] = useState<CoreTeamDoc | null>(null);                  // người xem: 1 doc dự án đang chọn
+  const [snapshot, setSnapshot] = useState<{ id: string; data: CoreTeamDoc } | null>(null);                  // người xem: 1 doc dự án đang chọn
   const [loaded, setLoaded] = useState(false);
   const [codeIndex, setCodeIndex] = useState<Record<string, { uid: string; source?: string; at?: unknown }>>({});
   const [q, setQ] = useState('');
@@ -44,7 +43,7 @@ export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] 
   const [importing, setImporting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [reconcileOpen, setReconcileOpen] = useState(false);
-  const core = useCoreTeamIndex(c, true); // MC-21: đọc 1 lần toàn bộ coreTeam + employeeCodes (cache 5 phút) cho badge nhiều dự án + rà soát
+  const core = useCoreTeamIndex(c, seeAll);
   const { toast, node } = useToast();
 
   useEffect(() => {
@@ -54,9 +53,9 @@ export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] 
     }, () => setLoaded(true));
   }, [c.db, admin]);
   useEffect(() => {
-    if (admin || !project) { if (!project) setOne(null); return; }
+    if (admin || !project) return;
     setLoaded(false);
-    return onSnapshot(doc(c.db, CORE_TEAM, project.id), (s) => { setOne(s.exists() ? (s.data() as CoreTeamDoc) : null); setLoaded(true); }, () => { setOne(null); setLoaded(true); });
+    return onSnapshot(doc(c.db, CORE_TEAM, project.id), (s) => { setSnapshot(s.exists() ? { id: s.id, data: s.data() as CoreTeamDoc } : null); setLoaded(true); }, () => { setSnapshot(null); setLoaded(true); });
   }, [c.db, admin, project?.id]);
   useEffect(() => { // 1 lần khi mở tab
     getDocs(collection(c.db, 'employeeCodes')).then((s) => {
@@ -64,6 +63,7 @@ export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] 
     }).catch(() => {});
   }, [c.db]);
 
+  const one = snapshot && snapshot.id === project?.id ? snapshot.data : null;
   const cur: CoreTeamDoc | null = project ? (admin ? allDocs[project.id] || null : one) : null;
   const rows = useMemo(() => coreTeamRowsWithStatus(cur?.members || [], codeIndex, c.users), [cur, codeIndex, c.users]);
   const shown = useMemo(() => {
@@ -78,7 +78,7 @@ export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] 
   const dupN = rows.filter((r) => r.conflict || (r.code && new Set((core.index?.namesOfCode.get(r.code) || []).map((n) => foldText(n))).size > 1)).length;
   const linkText = (r: any) => (!r.hasAccount ? null : r.verified ? 'đã xác minh (CCCD/Admin)' : 'tự khai · chưa xác minh');
   const linkTime = (r: any) => (r.hasAccount && r.linkedAt ? `${vnTime(r.linkedAt)} · tự động` : '—');
-  const recon = useMemo(() => (reconcileOpen ? reconcileCoreLinks(core.coreDocs, core.codes, c.users) : null), [reconcileOpen, core.coreDocs, core.codes, c.users]);
+  const recon = useMemo(() => (admin && reconcileOpen ? reconcileCoreLinks(core.coreDocs, core.codes, c.users) : null), [admin, reconcileOpen, core.coreDocs, core.codes, c.users]);
   async function exportReconcile() {
     if (!recon) return;
     const XLSX = await loadXlsx(); const wb = XLSX.utils.book_new();
@@ -125,19 +125,20 @@ export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] 
 
   async function exportXlsx() {
     const XLSX = await loadXlsx();
-    const data = shown.map((r, i) => ({ 'STT': i + 1, 'Mã NV': r.code, 'Họ tên': r.name, 'Phòng KD': r.deptCode, 'Khối': r.khoiCode, 'Ban': r.banName, 'Tài khoản hệ thống': r.accountName ? `${r.accountName}${r.accountEmail ? ' · ' + r.accountEmail : ''}` : '', 'Trạng thái': r.status }));
+    const data = shown.map((r, i) => ({ 'STT': i + 1, 'Mã NV': r.code, 'Họ tên': r.name, 'Phòng KD': r.deptCode, 'Khối': r.khoiCode, 'Ban': seeAll ? r.banName : ban.name, 'Tài khoản hệ thống': r.accountName ? `${r.accountName}${r.accountEmail ? ' · ' + r.accountEmail : ''}` : '', 'Trạng thái': r.status }));
     const ws = XLSX.utils.json_to_sheet(data); const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Core team');
     XLSX.writeFile(wb, `Core team - ${safeFilePart(project?.name || 'Dự án')}.xlsx`);
   }
 
-  if (!bans.length) return <Card className="p-4" data-testid="vn-coreteam-panel"><Empty>Bạn chưa được gán Ban KD nào</Empty></Card>;
+  if (!bans.length) return <Card className="p-4" data-testid="vn-coreteam-panel"><div data-testid="vn-coreteam-no-ban"><Empty>Tài khoản của bạn chưa được gán Ban KD nên chưa xem được Core team</Empty></div></Card>;
   const importer = cur?.importedByName || (cur?.importedBy ? (c.users.find((u: any) => (u.uid || u.id) === cur.importedBy)?.fullName || '') : '');
   return (
     <div className="space-y-3" data-testid="vn-coreteam-panel">
       <Card className="p-3 flex flex-wrap items-end gap-3">
-        {bans.length > 1 && <Field label="Ban KD"><Select value={ban?.id || ''} onChange={(v: string) => { setBanId(v); setPid(''); }} options={bans.map((b: any) => ({ value: b.id, label: b.name }))} /></Field>}
-        <Field label="Dự án">
+        {!seeAll && bans.length === 1 && <div className="w-full sm:w-auto break-words text-sm font-medium" data-testid="vn-coreteam-scope">Phạm vi: {ban.name}</div>}
+        {bans.length > 1 && <Field className="min-w-0 w-full sm:w-auto max-w-full" label="Ban KD"><Select value={ban?.id || ''} onChange={(v: string) => { setBanId(v); setPid(''); }} options={bans.map((b: any) => ({ value: b.id, label: b.name }))} /></Field>}
+        <Field className="min-w-0 w-full sm:w-auto max-w-full" label="Dự án">
           <Select value={project?.id || ''} onChange={setPid} data-testid="vn-coreteam-project"
             options={projects.map((p: any) => { const n = admin ? allDocs[p.id]?.members?.length : (p.id === project?.id ? one?.members?.length : undefined); return { value: p.id, label: `${p.name}${n != null ? ` (${n})` : admin ? ' (—)' : ''}` }; })} />
         </Field>
@@ -214,7 +215,7 @@ export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] 
       )}
       {admin && <CoreTeamImportModal c={c} open={importing} onClose={() => setImporting(false)} allDocs={allDocs} />}
 
-      <Modal open={!!form} onClose={() => !busy && setForm(null)} title={form?.oldCode === null ? 'Thêm thành viên Core team' : 'Sửa thành viên Core team'}
+      <Modal open={admin && !!form} onClose={() => !busy && setForm(null)} title={form?.oldCode === null ? 'Thêm thành viên Core team' : 'Sửa thành viên Core team'}
         footer={<><Btn onClick={() => setForm(null)} disabled={busy}>Huỷ</Btn><Btn primary disabled={busy || !form?.code.trim() || !!formErr || sameProject || !form?.name.trim()} onClick={saveForm} data-testid="vn-coreteam-form-save">{busy ? 'Đang lưu…' : 'Lưu'}</Btn></>}>
         {form && (
           <div className="space-y-3 text-[13px]">
@@ -235,7 +236,7 @@ export function CoreTeamPanel({ c, allowedBans }: { c: VCtx; allowedBans: any[] 
           </div>
         )}
       </Modal>
-      <Modal open={!!del} onClose={() => !busy && setDel(null)} title="Xoá thành viên"
+      <Modal open={admin && !!del} onClose={() => !busy && setDel(null)} title="Xoá thành viên"
         footer={<><Btn onClick={() => setDel(null)} disabled={busy}>Huỷ</Btn><Btn danger disabled={busy} onClick={() => del && mutate((ms) => removeMember(ms, del.code, del.name))} data-testid="vn-coreteam-delete-confirm">{busy ? 'Đang xoá…' : 'Xoá'}</Btn></>}>
         <div className="text-[13px]">Xoá <b>{del?.name}</b> khỏi Core team <b>{project?.name}</b>?</div>
       </Modal>
