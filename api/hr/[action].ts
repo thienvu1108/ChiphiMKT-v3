@@ -1,3 +1,4 @@
+import { resolveUnit } from '../../lib/vnext/memberUnitLabel.js';
 import { ambiguousReason, separateReason } from '../../lib/vnext/hrReview.js';
 import { normalizeVnPhone, isValidVnPhone } from '../../lib/vnext/phone.js';
 import { getAuth } from 'firebase-admin/auth';
@@ -183,11 +184,27 @@ export default async function handler(req: Request, res: Response) {
     if (action === 'lookup-code') {
       if ((await db.doc('coreTeamMeta/retired').get()).get('codes')?.includes(code)) return res.json({ ok: false, error: 'retired' });
       const owner = (await ref('employeeCodes', code).get()).get('uid');
-      const hr = !owner || body.includeOwnPhone === true ? (await ref(HR_STAFF, code).get()).data() : undefined;
+      const user = owner ? (await ref('users', owner).get()).data() : undefined;
+      const clean = (value: unknown) => typeof value === 'string' ? value.trim() : '';
+      const teamId = clean(user?.teamId);
+      let teamName = teamId && !teamId.includes('/') ? clean((await ref('teams', teamId).get()).get('name')) : '';
+      const useHrUnit = !teamName && !clean(user?.teamCode) && !clean(user?.teamName) && !clean(user?.assignedBlock);
+      const hr = useHrUnit || body.includeOwnPhone === true ? (await ref(HR_STAFF, code).get()).data() : undefined;
+      const teamCode = clean(useHrUnit ? hr?.teamCode : user?.teamCode);
+      const blockCode = clean(useHrUnit ? hr?.blockCode : user?.assignedBlock);
+      const byCode = async (collection: 'teams' | 'blocks', field: string, value: string) => {
+        const matches = await db.collection(collection).where(field, '==', value).limit(1).get();
+        return clean(matches.docs[0]?.get('name'));
+      };
+      if (!teamName && teamCode) teamName = await byCode('teams', 'teamCode', teamCode);
+      teamName ||= clean(user?.teamName);
+      const blockName = !teamName && !teamCode && blockCode ? await byCode('blocks', 'blockCode', blockCode) : '';
+      const unit = resolveUnit({ teamName, teamCode, blockName, blockCode });
       const ownPhone = body.includeOwnPhone === true && (canViewHrDirectory(me.role) || owner === uid ||
         (!me.employeeCode && me.vnOnboarding?.status !== 'approved' && !owner && !hr?.linkedUid)) ? { phone: hr?.phone || '' } : {};
-      if (owner) return res.json({ ok: true, ...ownPhone, source: 'account', code, name: (await ref('users', owner).get()).get('fullName') || '', hasAccount: true });
-      return res.json(hr ? { ok: true, ...ownPhone, source: 'hr', code, name: hr.name, hasAccount: false,
+      if (owner) return res.json({ ok: true, ...ownPhone, ...unit, source: 'account', code,
+        name: clean(user?.fullName) || clean(user?.displayName) || clean(hr?.name), hasAccount: true });
+      return res.json(hr ? { ok: true, ...ownPhone, ...unit, source: 'hr', code, name: hr.name, hasAccount: false,
         ...(body.includeOwnMaskedCccd === true ? { maskedCccd: maskCccd(hr.cccd) } : {}) } : { ok: false, error: 'notFound' });
     }
     if (action === 'match-self') {

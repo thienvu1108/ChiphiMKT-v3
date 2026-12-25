@@ -13,8 +13,11 @@ const mock = vi.hoisted(() => {
   function query(col: string, filters: [string, unknown][] = []) {
     return {
       where: (field: string, _op: string, value: unknown) => query(col, [...filters, [field, value]]),
-      limit: (n: number) => ({ size: Math.min(n, [...data].filter(([path, d]) =>
-        path.startsWith(col + '/') && filters.every(([k, v]) => d[k] === v)).length) }),
+      limit: (n: number) => {
+        const docs = [...data].filter(([path, d]) => path.startsWith(col + '/') &&
+          filters.every(([k, v]) => d[k] === v)).slice(0, n).map(([path]) => snapshot(path));
+        return { size: docs.length, get: async () => ({ docs }) };
+      },
     };
   }
   const tx = { get: snapshot, getAll: (...paths: string[]) => paths.map(snapshot), update: write, create: write, set: write };
@@ -59,6 +62,33 @@ describe('HR API', () => {
     mock.data.clear(); mock.writes.length = 0;
     mock.data.set('users/self', { role: 'user', fullName: name });
     mock.data.set('hrStaff/' + code, { code, name, cccd });
+  });
+  it.each([
+    [{ teamId: 'one', teamName: 'Cũ' }, 'team', 'KD 01'],
+    [{ teamCode: 'P1' }, 'team', 'KD 01'],
+    [{ teamName: 'KD 02' }, 'team', 'KD 02'],
+    [{ assignedBlock: 'K1' }, 'block', 'Khối Bắc'],
+    [{}, 'team', 'KD 01'],
+  ] as const)('resolves account unit for %j', async (profile, unitKind, unitLabel) => {
+    mock.data.set('employeeCodes/' + code, { uid: 'other' });
+    mock.data.set('users/other', { displayName: name, ...profile });
+    mock.data.set('teams/one', { teamCode: 'P1', name: 'KD 01' });
+    mock.data.set('blocks/north', { blockCode: 'K1', name: 'Khối Bắc' });
+    mock.data.set('hrStaff/' + code, { teamCode: 'P1', cccd, phone: '0912345678' });
+    expect((await post('lookup-code', { code })).result).toEqual({
+      ok: true, source: 'account', hasAccount: true, code, name, unitKind, unitLabel,
+    });
+  });
+  it.each([
+    ['P1', 'K1', 'team', 'KD 01'], ['', 'K1', 'block', 'Khối Bắc'],
+    ['P9', 'K1', 'team', 'Phòng P9'], ['', 'K9', 'block', 'Khối K9'], ['', '', '', ''],
+  ])('resolves HR team %s and block %s', async (teamCode, blockCode, unitKind, unitLabel) => {
+    mock.data.set('teams/one', { teamCode: 'P1', name: 'KD 01' });
+    mock.data.set('blocks/north', { blockCode: 'K1', name: 'Khối Bắc' });
+    mock.data.set('hrStaff/' + code, { name, teamCode, blockCode, cccd, phone: '0912345678' });
+    expect((await post('lookup-code', { code })).result).toEqual({
+      ok: true, source: 'hr', hasAccount: false, code, name, unitKind, unitLabel,
+    });
   });
   const bulk = (conflictIds: unknown, decision = 'keep_user') => post('resolve-conflicts-bulk', { conflictIds, decision });
   it.each(['mod', 'accountant', 'user'])('denies bulk for %s', async role => {
