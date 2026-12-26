@@ -198,6 +198,7 @@ import { format, getWeek } from 'date-fns';
 import { vi } from 'date-fns/locale';
 import { db as vnDb, FIRESTORE_DB_ID, STAGING_FAKE_NOW } from './firebase';
 import { isStagingDb } from './vnext/dbTarget';
+import { canViewCoreTeamTab } from '../lib/vnext/coreTeamScope';
 import { buildCtx, vnCan, type VCtx } from './vnext/ctx';
 import { KycGate, KycSelfDialog, KycAdminPanel } from './vnext/KycViews';
 import { hrApi, myContact, saveMyPhone } from './vnext/hrApi';
@@ -3929,7 +3930,7 @@ export default function AuthenticatedApp() {
   const vnActionable = useMemo(() => actionablePending(vctx, vnPendingReqs), [vctx, vnPendingReqs]);
   // GĐK / Trợ lý Khối: khoản NS MKT Chờ duyệt / Cần duyệt lại trong Khối mình → popup + chấm đỏ menu Quản lý Khối.
   const canPctView = vnCan(vctx, 'vn.bankd.support_pct');
-  const canCoreTeamView = vnCan(vctx, 'vn.bankd.core_team');
+  const canCoreTeamView = useMemo(() => canViewCoreTeamTab(vctx, vnCan(vctx, 'vn.bankd.core_team')), [vctx]);
   const khoiTodo = useKhoiTodo(vctx, !vnGate && (vctx.role === 'gd_khoi' || vctx.role === 'tro_ly_khoi') && vnCan(vctx, 'vn.ns.support_approve'));
   // Quản lý Khối › Duyệt: chỉ yêu cầu có Khối đích = Khối đang chọn (Admin cũng theo Khối đang chọn); GĐK/Trợ lý chỉ Khối mình.
   const inActiveKhoi = useCallback((r: any) => {
@@ -16149,7 +16150,7 @@ export default function AuthenticatedApp() {
           {/* Ban KD Management Tab */}
           {(hasPermission('bankd.view') || isAdmin || isSuperAdmin || isAccountant || isTruongBanKd || (myBanKds && myBanKds.length > 0) || (userAllowedBanKds && userAllowedBanKds.length > 0)) && (
             <TabsContent value="bankd-mgmt" className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
-              {activeTab === 'bankd-mgmt' && isTruongBanKd && userAllowedBanKds.length === 0 && (
+              {activeTab === 'bankd-mgmt' && bankdSubTab !== 'bankd-coreteam' && isTruongBanKd && userAllowedBanKds.length === 0 && (
                 <Card className="border-blue-100 shadow-sm">
                   <CardHeader>
                     <CardTitle className="text-lg font-black text-[var(--mh-text)] flex items-center gap-2">
@@ -16174,7 +16175,7 @@ export default function AuthenticatedApp() {
               {activeTab === 'bankd-mgmt' && bankdSubTab === 'bankd-pct' && canPctView && !(isTruongBanKd && userAllowedBanKds.length === 0) && (
                 <VnErrorBoundary><React.Suspense fallback={<VnFallback />}><VnBanSupportPct key={currentActiveBanKd?.id || 'none'} c={vctx} ban={currentActiveBanKd} /></React.Suspense></VnErrorBoundary>
               )}
-              {activeTab === 'bankd-mgmt' && bankdSubTab === 'bankd-coreteam' && canCoreTeamView && !(isTruongBanKd && userAllowedBanKds.length === 0) && (
+              {activeTab === 'bankd-mgmt' && bankdSubTab === 'bankd-coreteam' && canCoreTeamView && (
                 <VnErrorBoundary><React.Suspense fallback={<VnFallback />}><VnCoreTeam c={vctx} /></React.Suspense></VnErrorBoundary>
               )}
               {activeTab === 'bankd-mgmt' && !['bankd-weekly', 'bankd-projects', 'bankd-pct', 'bankd-coreteam', 'bankd-overview'].includes(bankdSubTab) && !((isTruongBanKd || isPhoBanKd) && userAllowedBanKds.length === 0) && (
