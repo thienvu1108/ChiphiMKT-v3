@@ -12,12 +12,26 @@ type Scope = {
   teams: OrgUnit[]; blocks: OrgUnit[]; teamId: string;
 };
 
+export function canViewCoreTeamTab(c: Scope, hasCoreTeamPerm: boolean) {
+  return canSeeAllCoreTeamBans(c.role) || hasCoreTeamPerm || resolveUserCoreTeamBans(c).length > 0;
+}
+
 export function resolveUserCoreTeamBans(c: Scope) {
   const bans = c.banKds.filter(b => b?.id);
   if (canSeeAllCoreTeamBans(c.role)) return bans;
   // myBanKdIds includes assistants and email assignments, never bankd.view fallback.
   const user = { ...c.profile, uid: c.uid, email: c.email || c.profile?.email };
   const ids = new Set([...c.myBanKdIds, ...assignedBanIds(user, bans)]);
+  const email = typeof user.email === 'string' ? norm(user.email) : '';
+  for (const ban of bans) {
+    const assistant = Array.isArray(ban.assistantUids) && ban.assistantUids.some(
+      (id: unknown) => typeof id === 'string' && id && (id === c.uid || id === user.id),
+    );
+    const assigned = email && Array.isArray(ban.assignedUserEmails) && ban.assignedUserEmails.some(
+      (value: unknown) => typeof value === 'string' && norm(value) === email,
+    );
+    if (assistant || assigned) ids.add(ban.id);
+  }
   const team = c.teamId && c.teams.find(t => t.id === c.teamId);
   const blocks = new Set([...c.myBlockIds, user.blockId, user.khoiId].filter(Boolean));
   if (team) {
