@@ -24,7 +24,7 @@ import { useCoreTeamIndex } from './useCoreTeamIndex';
 import { useCoreLines } from './useCoreLines';
 import { CoreBadge, CoreSummary, CoGroupCell, CoGroupBlock, CORE_ERR_TITLE } from './CoreTeamBits';
 import { CoMembersField } from './CoMembersField';
-import { usesCoMemberCodes, type CoMember } from '../../lib/vnext/coMembers';
+import { formatCoMembersDisplay, lineUsesGroup, usesCoMemberCodes, type CoMember } from '../../lib/vnext/coMembers';
 import { CORE_FILTER_OPTIONS_NS, coreStatusOf, type CoreFilter } from '../../lib/vnext/coreTeamIndex';
 import { hasValidEmployeeCode, normalizeEmployeeCode } from '../../lib/vnext/employeeCode';
 import { PayGateBanner } from './SupportViews';
@@ -537,7 +537,14 @@ export function KhoiBudget({ c, blockIds, period, lines: linesAll, linesLoaded =
         <div className="px-4 py-3 flex items-center gap-2 border-b border-[var(--mh-border)]"><div className="font-semibold text-[14px] flex-1">NS GĐ Khối{allMode ? ' · mọi Khối' : ''}</div>{canSupp && <Btn small primary onClick={() => setSupp({ projectId: '', amount: 0 })}>+ Bổ sung GĐK (Admin)</Btn>}</div>
         {(() => { const g = blockLines.filter((l) => (l.kind === 'gdk' || l.kind === 'khoi') && !l.deleted && Number(l.amount) > 0); return !g.length ? <Empty>Chưa có</Empty> : (
           <div className="overflow-x-auto" data-testid="vn-gdk-supp-table"><table data-mh-responsive className="w-full"><thead><tr>{allMode && <Th>Khối</Th>}<Th>Dự án</Th><PctTh /><Th r>Số tiền</Th><Th>Cập nhật</Th><Th></Th></tr></thead><tbody>
-            {g.map((l) => <tr key={l.id}>{allMode && <Td className="text-[12px] text-[var(--mh-text-2)]">{blockName(c, l.blockId)}</Td>}<Td>{projectName(c, l.projectId)}<div className="text-[11px] text-[var(--mh-text-3)]">{l.kind === 'khoi' ? `Đăng ký MKT · ${l.ownerName || userName(c, l.ownerUid)}` : 'Bổ sung GĐK (cũ)'}{convTag(l)}</div>{l.kind === 'khoi' && <CoGroupBlock line={l} index={cl.core.index} ownerName={l.ownerName || userName(c, l.ownerUid)} testId="vn-khoibudget-co-group" />}</Td><PctTd c={c} pid={l.projectId} period={period} /><Td r className="font-semibold">{fmt(l.amount)}</Td><Td className="text-[12px] text-[var(--mh-text-2)]">{vnTime(l.updatedAt)} · {(l.history || []).slice(-1)[0]?.byName}</Td><Td r>{canSupp && l.kind === 'gdk' && <Btn small onClick={() => setSupp({ projectId: l.projectId, amount: Number(l.amount), line: l })}>Sửa</Btn>}</Td></tr>)}
+            {g.map((l) => <tr key={l.id}>{allMode && <Td className="text-[12px] text-[var(--mh-text-2)]">{blockName(c, l.blockId)}</Td>}<Td>{projectName(c, l.projectId)}<div className="text-[11px] text-[var(--mh-text-3)]">{l.kind === 'khoi' ? `Đăng ký MKT · ${l.ownerName || userName(c, l.ownerUid)}` : 'Bổ sung GĐK (cũ)'}{convTag(l)}</div>{l.kind === 'khoi' && (
+              <div className="mt-1 min-w-0 max-w-[420px] whitespace-normal [overflow-wrap:anywhere] text-[12px] text-[var(--mh-text-2)]">
+                <span className="text-[var(--mh-text-3)]">Người cùng phụ trách: </span>
+                {lineUsesGroup(l)
+                  ? <CoGroupCell line={l} index={cl.core.index} showOwner={false} testId="vn-khoibudget-co-group" />
+                  : <span data-testid="vn-khoibudget-co-group">{formatCoMembersDisplay(l)}</span>}
+              </div>
+            )}</Td><PctTd c={c} pid={l.projectId} period={period} /><Td r className="font-semibold">{fmt(l.amount)}</Td><Td className="text-[12px] text-[var(--mh-text-2)]">{vnTime(l.updatedAt)} · {(l.history || []).slice(-1)[0]?.byName}</Td><Td r>{canSupp && l.kind === 'gdk' && <Btn small onClick={() => setSupp({ projectId: l.projectId, amount: Number(l.amount), line: l })}>Sửa</Btn>}</Td></tr>)}
           </tbody></table></div>); })()}
       </Card>
       <ProjectOverview c={c} rows={sum.rows} period={period} showGdk showTeams />

@@ -1,9 +1,25 @@
 import { describe, it, expect } from 'vitest';
 import { buildCoreTeamIndex } from '../lib/vnext/coreTeamIndex';
 import {
-  usesCoMemberCodes, lookupCoMember, formatCoImplementer, groupCoreStatus, isLineCoreGroup, lineCoreStatus, lineGroup, sanitizeCoMembers,
+  usesCoMemberCodes, lookupCoMember, formatCoMembersDisplay, formatCoImplementer, groupCoreStatus, isLineCoreGroup, lineCoreStatus, lineGroup, sanitizeCoMembers,
   CO_MEMBER_CODES_FROM, MAX_CO_MEMBERS,
 } from '../lib/vnext/coMembers';
+
+describe('formatCoMembersDisplay', () => {
+  it('ưu tiên danh sách tên và mã NV', () => {
+    const coMembers = [{ name: 'Nguyễn Văn A', code: 'MH0001' }, { name: 'Lê B', code: 'MH0002' }];
+    expect(formatCoMembersDisplay({ coMembers, coImplementer: 'Cũ' })).toBe('Nguyễn Văn A · MH0001, Lê B · MH0002');
+  });
+  it('dùng chữ khi thiếu danh sách hoặc danh sách rỗng', () => {
+    const coImplementer = ' Nguyễn Văn A ';
+    expect(formatCoMembersDisplay({ coImplementer })).toBe('Nguyễn Văn A');
+    expect(formatCoMembersDisplay({ coMembers: [], coImplementer })).toBe('Nguyễn Văn A');
+  });
+  it('hiện gạch ngang khi không có thông tin', () => {
+    expect(formatCoMembersDisplay({})).toBe('—');
+    expect(formatCoMembersDisplay({ coMembers: [], coImplementer: '  ' })).toBe('—');
+  });
+});
 
 const core = [
   { projectId: 'p1', members: [{ code: 'MH0001', name: 'Nguyễn Văn Mẫu 01' }, { code: 'MH0002', name: 'Trần Thị Mẫu 02' }] },
