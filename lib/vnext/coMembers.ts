@@ -15,6 +15,14 @@ export const usesCoMemberCodes = (period: unknown): boolean => String(period ?? 
 /** Phần tử lưu trên ns_lines.coMembers (không lưu Core / uid / CCCD). */
 export type CoMember = { code: string; name: string; hasAccount: boolean };
 
+export function formatCoMembersDisplay(line: {
+  coMembers?: { name?: string; code: string }[] | null;
+  coImplementer?: string | null;
+}): string {
+  const names = line.coMembers?.map(m => [m.name?.trim(), m.code.trim()].filter(Boolean).join(' · '));
+  return names?.filter(Boolean).join(', ') || line.coImplementer?.trim() || '—';
+}
+
 export type CoLookupError = 'format' | 'notFound' | 'retired' | 'self' | 'duplicate' | 'full';
 export type CoLookupCtx = {
   index?: Pick<CoreIndex, 'projectsOfCode' | 'codesOfProject' | 'namesOfCode'> | null;
