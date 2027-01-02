@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { NS_COLLECTION } from '../../lib/vnext/budget';
 import { VNEXT_PERIOD_CUTOVER, getPeriodOf } from '../../lib/vnext/period';
 import { kyMonthLabel, matchesBanNsFilter, groupByProject, activeFilterCount } from '../lib/banNsFilters';
+import { registrantNames } from '../lib/banNsCreator';
 import { FilterSheet } from '../vnext/ui';
 import { banApproverRole } from '../lib/banApprover';
 import { normalizeRoleKey } from '../lib/rolePermissions';
@@ -326,13 +327,13 @@ export const BanKdManagementView: React.FC<BanKdManagementViewProps> = ({
         const bk: any = blkById.get(l.blockId) || {};
         r = { id: 'ns:' + key, source: 'ns_lines', month: l.period, projectId: l.projectId, projectName: p.name || '', projectCode: p.projectCode || '',
           blockId: l.blockId || '', blockCode: bk.code || bk.blockCode || l.blockId || '', blockName: bk.name || bk.blockName || '',
-          amount: 0, lineCount: 0, lineIds: [] as string[], status: st, notes: 'Đăng ký NS MKT (Phòng/Khối)' };
+          amount: 0, lineCount: 0, lineIds: [] as string[], _lines: [] as any[], status: st, notes: 'Đăng ký NS MKT (Phòng/Khối)' };
         agg.set(key, r);
       }
-      r.amount += amt; r.lineCount += 1; r.lineIds.push(l.id);
+      r.amount += amt; r.lineCount += 1; r.lineIds.push(l.id); r._lines.push(l);
     });
-    return [...agg.values()];
-  }, [nsBanLines, projects, blocks, banSup, banPay, banSupErr]);
+    return [...agg.values()].map(({ _lines, ...r }: any) => ({ ...r, creatorNames: registrantNames(_lines, allUsers) }));
+  }, [nsBanLines, projects, blocks, banSup, banPay, banSupErr, allUsers]);
 
   // Synchronized Block Budgets filtered for this Ban KD's projects
   const synchronizedBanBudgets = useMemo(() => {
@@ -532,7 +533,7 @@ export const BanKdManagementView: React.FC<BanKdManagementViewProps> = ({
       'Người duyệt Ban': first?.banDecidedByName || '',
       'Thời điểm Ban duyệt': first?.banDecidedAt ? String(first.banDecidedAt).replace('T', ' ').slice(0, 16) : '',
       'Số bản đăng ký': b.lineCount || 1,
-      'Người Đăng Ký': b.createdByName || b.userEmail || '',
+      'Người Đăng Ký': b.creatorNames || b.createdByName || b.userEmail || '',
       'Ghi Chú': b.notes || b.note || ''
     }; });
 
@@ -1401,7 +1402,7 @@ export const BanKdManagementView: React.FC<BanKdManagementViewProps> = ({
                           })()}
                         </TableCell>
                         <TableCell data-label="Người tạo" className="text-xs text-[var(--mh-text-2)]">
-                          {b.createdByName || b.userEmail || 'Hệ thống'}
+                          {b.creatorNames || b.createdByName || b.userEmail || 'Hệ thống'}
                         </TableCell>
                         <TableCell data-label="Ghi chú" className="text-xs text-[var(--mh-text-2)] italic max-w-xs truncate">
                           {b.notes || b.note || '-'}
